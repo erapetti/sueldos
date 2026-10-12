@@ -58,6 +58,17 @@ function texto(valor: string | null): string | null {
 }
 
 /**
+ * Los valores de los headers llegan como bytes y Node los decodifica como Latin-1, pero
+ * oauth2-proxy los manda en UTF-8: «Martín» llega como «MartÃ­n». Se revierte la decodificación
+ * y se acepta el resultado solo si es UTF-8 válido; si no, el valor ya venía bien y se deja.
+ */
+export function corregirUtf8DeHeader(valor: string): string {
+  if (/[^\u0000-\u00ff]/.test(valor)) return valor
+  const corregido = Buffer.from(valor, 'latin1').toString('utf8')
+  return corregido.includes('\ufffd') ? valor : corregido
+}
+
+/**
  * Foto de perfil, acotada a lo que sirve Google.
  *
  * El valor termina en el `src` de una imagen que se renderiza en todas las páginas, así que
@@ -92,7 +103,7 @@ async function leerIdentidadDelProxy(): Promise<IdentidadDelProxy> {
     // El §3.1 del SPECS nombra `X-Forwarded-Preferred-Username`, pero Google no emite ese
     // claim y ese header llega siempre vacío. El nombre viene del claim `name`, que
     // oauth2-proxy extrae con `additionalClaims`. Ver README §5.7.
-    nombre: texto(h.get('x-forwarded-name')),
+    nombre: texto(corregirUtf8DeHeader(h.get('x-forwarded-name') ?? '')),
     avatar: avatarValido(h.get('x-forwarded-picture')),
   }
 }
