@@ -30,7 +30,7 @@ import { useAccion } from '@/hooks/useAccion'
 import { liquidacionesParaPago, registrarPagoBancario } from '@/actions/prestamos'
 import {
   aISO,
-  formatearPeriodoCapitalizado,
+  formatearPeriodo,
   hoy,
   parseFechaISO,
   primerDiaDelMes,
@@ -68,14 +68,14 @@ function montoDelLibro(liquidacion: Liquidacion, libro: Libro): string {
 /** Cómo se nombra una liquidación en el desplegable y en el renglón de la fija. */
 function etiquetaDeLiquidacion(l: Liquidacion): string {
   const tipo = ETIQUETA_TIPO_LIQUIDACION[l.tipo] ?? l.tipo
-  const periodo = formatearPeriodoCapitalizado(parseFechaISO(l.periodo))
+  const periodo = formatearPeriodo(parseFechaISO(l.periodo))
   const secuencia = l.secuencia > 1 ? ` (#${l.secuencia})` : ''
   return `${tipo} ${periodo}${secuencia} — ${formatearImporte(l.totalAPagar)}`
 }
 
 /** El concepto por defecto del pago: el período y, si es del otro libro, que no lleva BPS. */
 function conceptoDe(elegida: Liquidacion, deLibro: Libro): string {
-  const periodo = formatearPeriodoCapitalizado(parseFechaISO(elegida.periodo))
+  const periodo = formatearPeriodo(parseFechaISO(elegida.periodo))
   const base =
     elegida.tipo === 'MENSUAL'
       ? `Sueldo ${periodo}`
@@ -111,7 +111,7 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo, liquidacionFija }: Props
   const [monto, setMonto] = useState('')
   // Por defecto, el sueldo del mes anterior: es lo que se paga a principios de mes.
   const [concepto, setConcepto] = useState(
-    () => `Sueldo ${formatearPeriodoCapitalizado(sumarMeses(primerDiaDelMes(hoy()), -1))}`,
+    () => `Sueldo ${formatearPeriodo(sumarMeses(primerDiaDelMes(hoy()), -1))}`,
   )
   const [liquidacionId, setLiquidacionId] = useState<string>(liquidacionFija ?? SIN_VINCULO)
   const [liquidaciones, setLiquidaciones] = useState<Liquidacion[]>([])

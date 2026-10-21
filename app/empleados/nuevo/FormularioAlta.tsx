@@ -33,7 +33,7 @@ import { crearEmpleado } from '@/actions/empleados'
 import { SEGUROS_SALUD } from '@/constants/segurosSalud'
 import { valorHoraCalculado } from '@/lib/calculo/liquidacion'
 import { parsearNumero } from '@/lib/format/money'
-import { aISO, hoy, NOMBRES_DIAS_CORTOS, formatearPeriodoCapitalizado, parseFechaISO, primerDiaDelMes } from '@/lib/format/dates'
+import { aISO, hoy, NOMBRES_DIAS_CORTOS, formatearPeriodo, parseFechaISO, primerDiaDelMes } from '@/lib/format/dates'
 
 const SIN_SEGURO = 'ninguno'
 
@@ -176,7 +176,7 @@ export function FormularioAlta() {
           ) : fechaIngreso ? (
             <p className="text-sm text-muted-foreground">
               Las vigencias arrancan en{' '}
-              {formatearPeriodoCapitalizado(primerDiaDelMes(parseFechaISO(fechaIngreso)))}.
+              {formatearPeriodo(primerDiaDelMes(parseFechaISO(fechaIngreso)))}.
             </p>
           ) : null}
         </div>

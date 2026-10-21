@@ -19,7 +19,7 @@ import {
 import { cn } from '@/lib/utils'
 import {
   aISO,
-  formatearPeriodoCapitalizado,
+  formatearPeriodo,
   hoy,
   NOMBRES_MESES,
   parseFechaISO,
@@ -108,7 +108,7 @@ export function SelectorVigencia({
         <div className="flex min-h-11 items-center gap-3">
           <RadioGroupItem value="ESTE_MES" id="vigencia-este-mes" />
           <Label htmlFor="vigencia-este-mes" className="flex-1 cursor-pointer py-2.5 font-normal">
-            Este mes ({formatearPeriodoCapitalizado(parseFechaISO(esteMes))})
+            Este mes ({formatearPeriodo(parseFechaISO(esteMes))})
             <span className="ml-1 text-muted-foreground">— impacta la liquidación de este mes</span>
           </Label>
         </div>
@@ -119,7 +119,7 @@ export function SelectorVigencia({
             htmlFor="vigencia-mes-siguiente"
             className="flex-1 cursor-pointer py-2.5 font-normal"
           >
-            Mes siguiente ({formatearPeriodoCapitalizado(parseFechaISO(mesSiguiente))})
+            Mes siguiente ({formatearPeriodo(parseFechaISO(mesSiguiente))})
           </Label>
         </div>
 

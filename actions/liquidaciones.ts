@@ -12,7 +12,7 @@ import { ErrorNegocio, ejecutar, exito, validar } from '@/lib/acciones/resultado
 import { anularLiquidacion as esquemaAnular, confirmarLiquidacion } from '@/lib/validacion/esquemas'
 import { calcularPeriodo } from '@/lib/liquidacion/datos'
 import { aColumnaImporte } from '@/lib/db/mapeo'
-import { LIBROS } from '@/lib/calculo/cuentaCorriente'
+import { asientosDeLiquidacion, conceptoDeAsiento } from '@/lib/calculo/cuentaCorriente'
 import type { Libro, ResultadoLiquidacion } from '@/lib/calculo/tipos'
 import { formatearPeriodo, hoy, parsePeriodo, primerDiaDelMes } from '@/lib/format/dates'
 import { admiteLiquidacionNueva } from '@/lib/calculo/periodos'
@@ -104,26 +104,16 @@ export async function confirmarLiquidacionMensual(entrada: unknown) {
       )
     }
 
-    /*
-      §4.9 — un asiento **por libro**, cada uno por el devengado bruto de ese libro: lo que
-      paga más las cuotas que descuenta. En una complementaria la diferencia ya viene neta de
-      las cuotas que descontó la liquidación previa, así que solo se suman las que se aplican
-      ahora.
-
-      El libro cuyo devengado da cero no genera asiento: es el caso de la complementaria
-      parcial —cambió el informal y el formal quedó igual— y el de la empleada que no toca uno
-      de los dos libros.
-    */
-    const totalAPagarDe = (libro: Libro) =>
-      libro === 'FORMAL' ? resultado.totalAPagarFormal : resultado.totalAPagarInformal
-
-    const asientos = LIBROS.map((libro) => {
-      const cuotasAplicadasAhora = contexto.entrada.cuotasPlan
+    // §4.9 — los asientos salen de una sola función, sea la liquidación o la complementaria.
+    const cuotasAplicadasAhora = (libro: Libro) =>
+      contexto.entrada.cuotasPlan
         .filter((c) => !c.yaAplicada && c.libro === libro)
         .reduce((acc, c) => acc.plus(c.monto), new Decimal(0))
 
-      return { libro, monto: totalAPagarDe(libro).plus(cuotasAplicadasAhora) }
-    }).filter((a) => !a.monto.isZero())
+    const asientos = asientosDeLiquidacion(
+      { formal: resultado.totalAPagarFormal, informal: resultado.totalAPagarInformal },
+      { formal: cuotasAplicadasAhora('FORMAL'), informal: cuotasAplicadasAhora('INFORMAL') },
+    )
 
     const liquidacion = await prisma.$transaction(async (tx) => {
       const creada = await tx.liquidacion.create({
@@ -174,8 +164,13 @@ export async function confirmarLiquidacionMensual(entrada: unknown) {
         })
       }
 
-      // Un asiento por libro, al haber si el devengado es positivo y al debe si es negativo.
-      for (const asiento of asientos) {
+      /*
+        Cada asiento lleva su propio instante de creación, un milisegundo después del anterior:
+        la cuenta se ordena por fecha y creación, y con el mismo instante el sueldo y su plan
+        de pagos podrían salir en cualquier orden.
+      */
+      const instante = Date.now()
+      for (const [i, asiento] of asientos.entries()) {
         await tx.cuentaCorriente.create({
           data: {
             empleadoId: empleado.id,
@@ -184,10 +179,13 @@ export async function confirmarLiquidacionMensual(entrada: unknown) {
             libro: asiento.libro,
             debe: asiento.monto.isNegative() ? aColumnaImporte(asiento.monto.abs()) : '0',
             haber: asiento.monto.isNegative() ? '0' : aColumnaImporte(asiento.monto),
-            concepto: esComplementaria
-              ? `Liquidación complementaria ${formatearPeriodo(periodo)} (#${contexto.proximaSecuencia})`
-              : `Liquidación ${formatearPeriodo(periodo)}`,
+            concepto: conceptoDeAsiento(
+              asiento.tipo,
+              formatearPeriodo(periodo),
+              esComplementaria ? contexto.proximaSecuencia : null,
+            ),
             liquidacionId: creada.id,
+            creadoEn: new Date(instante + i),
             creadoPor: usuario.id,
             modificadoPor: usuario.id,
           },

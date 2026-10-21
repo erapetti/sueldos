@@ -13,7 +13,7 @@ import { ItemSubmenu, SubmenuSeccion } from '@/components/dominio/SubmenuSeccion
 import { FormularioDatos } from './FormularioDatos'
 import { PanelCompartir } from './PanelCompartir'
 import { formatearImporte, formatearImporteEntero, todosEnteros } from '@/lib/format/money'
-import { NOMBRES_DIAS_CORTOS } from '@/lib/format/dates'
+import { NOMBRES_DIAS_CORTOS, formatearPeriodo, parseFechaISO } from '@/lib/format/dates'
 import { ETIQUETA_LIBRO } from '@/constants/etiquetas'
 import type { ListadoDePersonal } from '@/constants/listados'
 import {
@@ -270,7 +270,11 @@ export function FichaEmpleado(props: FichaProps) {
   ]
 
   const columnasDeCuotas: Columna<FichaProps['cuotas'][number]>[] = [
-    { clave: 'mes', etiqueta: 'Mes', className: 'tabular', celda: (c) => c.fecha },
+    {
+      clave: 'liquidacion',
+      etiqueta: 'Liquidación',
+      celda: (c) => `Liquidación ${formatearPeriodo(parseFechaISO(c.fechaISO))}`,
+    },
     { clave: 'monto', etiqueta: 'Monto', numerica: true, celda: (c) => importeCuenta(c.monto) },
     {
       clave: 'estado',

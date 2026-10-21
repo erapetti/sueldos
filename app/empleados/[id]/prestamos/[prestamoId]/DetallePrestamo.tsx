@@ -24,7 +24,7 @@ import { DetalleDeMovimiento } from '@/components/dominio/DetalleDeMovimiento'
 import type { EmpleadaDelMarco } from '@/components/dominio/MarcoDeMovimientos'
 import { useAccion } from '@/hooks/useAccion'
 import { actualizarCuota, actualizarMovimiento, cancelarCuota } from '@/actions/prestamos'
-import { formatearPeriodoCapitalizado, parseFechaISO } from '@/lib/format/dates'
+import { formatearPeriodo, formatearPeriodoCapitalizado, parseFechaISO } from '@/lib/format/dates'
 import {
   formatearImporte,
   formatearImporteEntero,
@@ -238,7 +238,7 @@ export function DetallePrestamo({
         titulo="¿Cancelar esta cuota?"
         descripcion={
           aCancelar
-            ? `La cuota de ${formatearPeriodoCapitalizado(
+            ? `La cuota de ${formatearPeriodo(
                 parseFechaISO(aCancelar.fechaISO),
               )} deja de descontarse del sueldo. El préstamo se sigue debiendo: el saldo no
                  baja, solo desaparece la cuota prevista. No se puede deshacer.`

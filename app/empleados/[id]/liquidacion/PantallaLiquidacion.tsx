@@ -20,6 +20,7 @@ import {
 } from '@/lib/format/money'
 import {
   formatearFecha,
+  formatearPeriodo,
   formatearPeriodoCapitalizado,
   mes,
   nombreMes,
@@ -174,7 +175,7 @@ type Previa = {
  */
 function motivoDeLaComplementaria(periodo: Date, ultima: Previa | null): string {
   if (!ultima) return ''
-  const mes = formatearPeriodoCapitalizado(periodo)
+  const mes = formatearPeriodo(periodo)
   if (ultima.pagadaEn === null) {
     return `La liquidación de ${mes} ya está confirmada y no se puede modificar.`
   }
@@ -535,7 +536,7 @@ export function PantallaLiquidacion(props: {
             chip del navegador.
           */
           <p className="rounded-md border bg-muted px-3 py-2 text-sm">
-            Liquidación #{mostrada.secuencia} de {formatearPeriodoCapitalizado(periodo)}
+            Liquidación #{mostrada.secuencia} de {formatearPeriodo(periodo)}
             {mostrada.confirmadaEn
               ? `, confirmada el ${formatearFecha(new Date(mostrada.confirmadaEn))}`
               : ''}

@@ -138,8 +138,9 @@ describe('18. cuenta corriente: préstamo + liquidación + pago bancario', () =>
     const movimientos = await prisma.cuentaCorriente.findMany({
       where: { empleadoId: empleado.id, tipo: 'LIQUIDACION' },
     })
-    expect(movimientos).toHaveLength(2)
-    expect(movimientos.filter((m) => m.reversaDeId !== null)).toHaveLength(1)
+    // Cada uno de los dos asientos —sueldo y plan de pagos— tiene el suyo.
+    expect(movimientos).toHaveLength(4)
+    expect(movimientos.filter((m) => m.reversaDeId !== null)).toHaveLength(2)
   })
 
   it('anulada la liquidación, se puede volver a confirmar el mismo período', async () => {
@@ -661,6 +662,45 @@ describe('20. complementaria con cuotas ya aplicadas', () => {
     const asientos = await prisma.cuentaCorriente.findMany({ where: { liquidacionId: segunda.id } })
     expect(asientos).toHaveLength(1)
     expect(asientos[0].haber.toString()).toBe('4000')
+    expect(asientos[0].concepto).toBe('Sueldo complementaria mayo 2026 (#2)')
+  })
+
+  it('una cuota que se aplica recién ahora va en su propio asiento de plan de pagos', async () => {
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+
+    await liquidar(empleado.id, '2026-05')
+    const primera = await prisma.liquidacion.findFirstOrThrow({ where: { empleadoId: empleado.id } })
+    await registrarPagoBancario({
+      empleadoId: empleado.id,
+      fecha: '2026-06-05',
+      monto: '67100',
+      libro: 'FORMAL',
+      concepto: 'Sueldo mayo 2026',
+      liquidacionId: primera.id,
+    })
+
+    // Un préstamo cargado después, con la cuota en mayo: la complementaria es quien la descuenta.
+    await registrarPrestamo({
+      empleadoId: empleado.id,
+      fecha: '2026-06-10',
+      monto: '1000',
+      concepto: 'Adelanto',
+      conPlan: true,
+      cuotas: [{ fecha: '2026-05-01', monto: '1000' }],
+    })
+    expect((await liquidar(empleado.id, '2026-05', true)).ok).toBe(true)
+
+    const segunda = await prisma.liquidacion.findFirstOrThrow({
+      where: { empleadoId: empleado.id, secuencia: 2 },
+    })
+    const asientos = await prisma.cuentaCorriente.findMany({
+      where: { liquidacionId: segunda.id },
+      orderBy: { creadoEn: 'asc' },
+    })
+    expect(asientos.map((a) => [a.concepto, a.debe.toString(), a.haber.toString()])).toEqual([
+      ['Sueldo complementaria mayo 2026 (#2)', '1000', '0'],
+      ['Plan de pagos complementaria mayo 2026 (#2)', '0', '1000'],
+    ])
   })
 })
 

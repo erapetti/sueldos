@@ -1341,6 +1341,44 @@ botón. Si alguna vez se quiere de verdad, el lugar es el mismo `if` donde ya se
 período futuro (§6.10), reusando `sePuedeConfirmar`; hay que tener en cuenta que ese action es
 también el que genera la complementaria, que hoy no tiene restricción de fecha ninguna.
 
+
+### 1.17 La liquidación asienta dos movimientos: «Sueldo» y «Plan de pagos»
+
+El §4.9 y el §7.6 piden **un** asiento al haber por el devengado bruto (total a pagar más las
+cuotas descontadas). Se implementa **partido en dos**, por libro:
+
+| Asiento | Importe | Concepto |
+|---|---|---|
+| Sueldo | el total a pagar | `Sueldo setiembre 2026` |
+| Plan de pagos | las cuotas que esa liquidación descontó | `Plan de pagos setiembre 2026` |
+
+La suma de los dos es exactamente el bruto del SPECS, así que **el saldo no cambia**. Lo que
+cambia es lo que se ve: con el asiento único, una liquidación de $ 27.597 con una cuota de
+$ 5.550 dejaba, después de pagar los $ 22.047 transferidos, un renglón de $ 5.550 que
+parecía un sueldo sin cobrar. Ahora el pago cancela el sueldo y las cuotas cancelan el
+préstamo.
+
+- **Un sueldo negativo** (la diferencia a favor de la empresa de una complementaria) va al
+  debe; el plan de pagos siempre va al haber. Un importe que da cero no genera asiento.
+- **Las complementarias** usan la misma función (`asientosDeLiquidacion`, en
+  `lib/calculo/cuentaCorriente.ts`) y se llaman `Sueldo complementaria setiembre 2026 (#2)` y
+  `Plan de pagos complementaria setiembre 2026 (#2)`. El plan de pagos trae solo las cuotas que
+  se aplican *ahora*.
+- **Los dos asientos son de tipo `LIQUIDACION`** y comparten `liquidacion_id`. Anular la
+  liquidación contra-asienta cada uno, así que una anulada deja cuatro movimientos.
+- Los asientos se crean con `creado_en` separado por un milisegundo para que la cuenta
+  muestre siempre el sueldo arriba del plan de pagos.
+- Los meses de los conceptos van en minúscula, como se escriben en español.
+
+La migración `20261021000000_asientos_sueldo_y_plan_de_pagos` lleva lo ya confirmado a este
+formato. Las cuotas de cada liquidación son las del plan con `liquidacion_aplicada_id` igual
+a ella, del libro del préstamo. **No toca las liquidaciones anuladas**: su asiento y su
+contra-asiento suman cero, y las cuotas ya volvieron a `PENDIENTE`, así que no queda registro
+de cuánto descontaron; quedan con el nombre viejo, «Liquidación …». Al final compara, por
+empleado, liquidación y libro, el neto, las fechas y la cantidad de grupos contra lo que había
+al empezar, y **falla si algo no coincide**. `tests/migracion-asientos.test.ts` la prueba
+llevando la base al formato viejo y comparando con lo que escribe el código nuevo.
+
 ---
 
 ## 2. Reglas de arquitectura que conviene no romper

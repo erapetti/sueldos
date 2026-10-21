@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest'
 import Decimal from 'decimal.js'
 import {
   conSaldoAcumulado,
+  asientosDeLiquidacion,
+  conceptoDeAsiento,
   devengadoBruto,
   estadoDePago,
   repartirEnCuotas,
@@ -53,6 +55,45 @@ describe('18. cuenta corriente: préstamo + liquidación + pago (§4.9)', () => 
 
   it('saldo cero es estar al día', () => {
     expect(saldo([haber(50000), debe(50000)]).toFixed(2)).toBe('0.00')
+  })
+})
+
+describe('asientos de una liquidación: sueldo y plan de pagos (§7.6)', () => {
+  const ceros = { formal: D(0), informal: D(0) }
+
+  it('parten el devengado bruto en sueldo y cuotas, y suman lo mismo', () => {
+    const asientos = asientosDeLiquidacion({ formal: D(22047), informal: D(0) }, { formal: D(5550), informal: D(0) })
+    expect(asientos.map((a) => [a.libro, a.tipo, a.monto.toFixed(2)])).toEqual([
+      ['FORMAL', 'SUELDO', '22047.00'],
+      ['FORMAL', 'PLAN_DE_PAGOS', '5550.00'],
+    ])
+    const suma = asientos.reduce((acc, a) => acc.plus(a.monto), D(0))
+    expect(suma.toFixed(2)).toBe(devengadoBruto(D(22047), D(5550)).toFixed(2))
+  })
+
+  it('sin cuotas no hay asiento de plan de pagos, y un importe cero no genera nada', () => {
+    expect(asientosDeLiquidacion({ formal: D(100), informal: D(0) }, ceros)).toHaveLength(1)
+    expect(asientosDeLiquidacion(ceros, ceros)).toHaveLength(0)
+  })
+
+  it('cada libro tiene sus propios asientos', () => {
+    const asientos = asientosDeLiquidacion({ formal: D(100), informal: D(20) }, { formal: D(0), informal: D(5) })
+    expect(asientos.map((a) => [a.libro, a.tipo])).toEqual([
+      ['FORMAL', 'SUELDO'],
+      ['INFORMAL', 'SUELDO'],
+      ['INFORMAL', 'PLAN_DE_PAGOS'],
+    ])
+  })
+
+  it('un sueldo negativo conserva el signo, y el plan de pagos no lo cambia', () => {
+    const asientos = asientosDeLiquidacion({ formal: D(-1000), informal: D(0) }, { formal: D(1000), informal: D(0) })
+    expect(asientos.map((a) => a.monto.toFixed(2))).toEqual(['-1000.00', '1000.00'])
+  })
+
+  it('los conceptos llevan el mes en minúscula', () => {
+    expect(conceptoDeAsiento('SUELDO', 'setiembre 2026', null)).toBe('Sueldo setiembre 2026')
+    expect(conceptoDeAsiento('PLAN_DE_PAGOS', 'setiembre 2026', null)).toBe('Plan de pagos setiembre 2026')
+    expect(conceptoDeAsiento('SUELDO', 'setiembre 2026', 2)).toBe('Sueldo complementaria setiembre 2026 (#2)')
   })
 })
 
