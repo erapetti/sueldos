@@ -19,8 +19,8 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
-    "@prisma/adapter-mariadb": "^7.10.0",
-    "@prisma/client": "^7.10.0",
+    "@prisma/adapter-mariadb": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "@radix-ui/react-accordion": "^1.2.20",
     "@radix-ui/react-alert-dialog": "^1.1.23",
     "@radix-ui/react-checkbox": "^1.3.11",
@@ -41,12 +41,12 @@
     "decimal.js": "^10.6.0",
     "dotenv": "^17.4.2",
     "lucide-react": "^1.32.0",
-    "next": "16.3.1",
+    "next": "16.4.2",
     "next-themes": "^0.4.6",
     "radix-ui": "^1.6.7",
-    "react": "19.2.8",
+    "react": "19.3.1",
     "react-day-picker": "^10.0.1",
-    "react-dom": "19.2.8",
+    "react-dom": "19.3.1",
     "react-hook-form": "^7.85.0",
     "server-only": "^0.0.1",
     "sonner": "^2.0.8",
@@ -60,8 +60,8 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.0.5",
     "eslint": "^9",
-    "eslint-config-next": "16.3.1",
-    "prisma": "^7.10.0",
+    "eslint-config-next": "16.4.2",
+    "prisma": "^7.10.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.12",
     "tw-animate-css": "^1.4.0",
@@ -73,13 +73,9 @@
     "seed": "tsx prisma/seed.ts"
   },
   "allowScripts": {
-    "@prisma/engines@7.10.0": true,
+    "@prisma/engines@7.10.1": true,
     "esbuild@0.28.2": true,
-    "prisma@7.10.0": true,
+    "prisma@7.10.1": true,
     "unrs-resolver@1.12.2": true
-  },
-  "comentarioOverrides": "deepmerge-ts: GHSA-ggr8-5vv4-36mx (agotamiento de pila al mergear grafos recursivos). Entra por prisma, que es el CLI y es devDependency, a traves de @prisma/config. El runtime no la usa: @prisma/client solo depende de @prisma/client-runtime-utils. Prisma 7.10.0 (la ultima al 26/08/2026) sigue trayendo deepmerge-ts 7.1.5, asi que se fuerza la 8. Sacar este override cuando Prisma la actualice de fabrica. Ver el README.",
-  "overrides": {
-    "deepmerge-ts": "^8.0.2"
   }
 }

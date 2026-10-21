@@ -922,25 +922,20 @@ corriente de una ficha, no se resalta.
 
 ## Overrides de dependencias
 
-`package.json` fuerza `deepmerge-ts` a `^8` con un `overrides`.
+`package.json` ya no tiene `overrides`. Hubo uno para `deepmerge-ts` (a `^8`), por
+[GHSA-ggr8-5vv4-36mx](https://github.com/advisories/GHSA-ggr8-5vv4-36mx): un agotamiento de
+pila al mergear grafos recursivos. Entraba por `prisma` —el CLI, que está en
+`devDependencies`— a través de `@prisma/config`, y Prisma 7.10.0 todavía traía la 7.1.5.
 
-El motivo es [GHSA-ggr8-5vv4-36mx](https://github.com/advisories/GHSA-ggr8-5vv4-36mx), un
-agotamiento de pila al mergear grafos recursivos. La dependencia entra por `prisma` —el CLI,
-que está en `devDependencies`— a través de `@prisma/config`, que es lo que lee
-`prisma.config.ts`. Prisma 7.10.0, la última al 26/08/2026, sigue trayendo la 7.1.5.
+Prisma 7.10.1 ya trae la 8.0.2 de fábrica, así que el override se sacó. Se comprueba con
+`npm ls deepmerge-ts`: tiene que resolver a 8 sin ayuda.
 
-**El runtime nunca la carga**: `@prisma/client`, que es lo único que va a producción, solo
-depende de `@prisma/client-runtime-utils`. Aun así conviene sacarla del árbol, porque un
-`npm audit` en rojo permanente hace que se dejen de leer los hallazgos nuevos.
+**El runtime nunca la cargó**: `@prisma/client`, que es lo único que va a producción, solo
+depende de `@prisma/client-runtime-utils`.
 
 Lo que **no** hay que hacer es `npm audit fix --force`: baja a `prisma@6.12.0`, que no
 soporta el generador `prisma-client`, los driver adapters ni `prisma.config.ts`. Rompe todo
 el acceso a datos para arreglar algo que no afecta a producción.
-
-Con el override, `prisma validate`, `generate`, `migrate status`, `migrate diff` y el seed
-siguen funcionando: `@prisma/config` solo usa la función `deepmerge`, que v8 mantiene.
-**Sacar el override cuando Prisma actualice la dependencia de fábrica**, verificando con
-`npm ls deepmerge-ts` que ya resuelva a 8 sin ayuda.
 
 El procedimiento para subir versiones, con sus trampas, está en
 [NPM_UPDATE.md](NPM_UPDATE.md).
