@@ -154,6 +154,19 @@ export function FichaEmpleado(props: FichaProps) {
   const cuentaSinCentavos = todosEnteros(importesDeCuenta)
   const importeCuenta = cuentaSinCentavos ? formatearImporteEntero : formatearImporte
 
+  /*
+    Las tablas de los dos libros son tablas distintas, y cada una reparte el ancho según lo que
+    tiene adentro: un saldo de «−$ 10.000» en una la hacía más ancha que la otra, y el espacio
+    que sobra se repartía en proporción al contenido. Por eso las columnas de fecha e importes
+    llevan un ancho fijo, el mismo en las dos, que alcanza para «−$ 100.000» —y para
+    «−$ 100.000,00» cuando hay centavos—; el concepto absorbe el resto. El `1rem` es el relleno
+    horizontal de la celda.
+  */
+  const anchoDeImporte = cuentaSinCentavos
+    ? 'w-[calc(11ch+1rem)]'
+    : 'w-[calc(14ch+1rem)]'
+  const anchoDeFecha = 'w-[calc(10ch+1rem)]'
+
   const columnasDeSalarios: Columna<Salario>[] = [
     { clave: 'vigencia', etiqueta: 'Vigente desde', className: 'tabular', celda: (s) => s.fechaVigencia },
     { clave: 'salario', etiqueta: 'Salario', numerica: true, celda: (s) => formatearImporte(s.salario) },
@@ -253,14 +266,15 @@ export function FichaEmpleado(props: FichaProps) {
   const columnasDeCuenta: Columna<
     FichaProps['librosDeCuenta'][number]['movimientos'][number]
   >[] = [
-    { clave: 'fecha', etiqueta: 'Fecha', className: 'tabular', celda: (m) => m.fecha },
+    { clave: 'fecha', etiqueta: 'Fecha', className: cn('tabular', anchoDeFecha), celda: (m) => m.fecha },
     { clave: 'concepto', etiqueta: 'Concepto', celda: (m) => m.concepto },
-    { clave: 'debe', etiqueta: 'Debe', numerica: true, celda: (m) => (Number(m.debe) > 0 ? importeCuenta(m.debe) : '') },
-    { clave: 'haber', etiqueta: 'Haber', numerica: true, celda: (m) => (Number(m.haber) > 0 ? importeCuenta(m.haber) : '') },
+    { clave: 'debe', etiqueta: 'Debe', numerica: true, className: anchoDeImporte, celda: (m) => (Number(m.debe) > 0 ? importeCuenta(m.debe) : '') },
+    { clave: 'haber', etiqueta: 'Haber', numerica: true, className: anchoDeImporte, celda: (m) => (Number(m.haber) > 0 ? importeCuenta(m.haber) : '') },
     {
       clave: 'saldo',
       etiqueta: 'Saldo',
       numerica: true,
+      className: anchoDeImporte,
       celda: (m) => (
         <span className={cn(Number(m.saldoAcumulado) < 0 && 'text-destructive')}>
           {importeCuenta(m.saldoAcumulado)}
