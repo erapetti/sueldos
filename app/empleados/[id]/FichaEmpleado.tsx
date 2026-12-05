@@ -82,6 +82,8 @@ export type FichaProps = {
     celular: string | null
     direccion: string | null
     cedula: string | null
+    licenciaIncluyeHorasExtrasSinBps: boolean
+    sinAportesGeneraSalarioVacacional: boolean
     activo: boolean
     visible: boolean
   }

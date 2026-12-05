@@ -8,13 +8,8 @@
  * pasar por oauth2-proxy. Además de no exponer el puerto al exterior, la app exige el header
  * secreto compartido `X-Proxy-Auth`. Si falta o no coincide con `PROXY_SHARED_SECRET`,
  * responde **403** sin procesar nada.
- *
- * El prefijo `/api/cron/` queda excluido: tiene su propio control de acceso (§7.12) y no
- * pasa por el proxy.
  */
 import { NextResponse, type NextRequest } from 'next/server'
-
-const PREFIJO_CRON = '/api/cron/'
 
 /** Comparación de longitud constante, sin depender de módulos de Node (corre en el edge). */
 function iguales(a: string, b: string): boolean {
@@ -27,10 +22,6 @@ function iguales(a: string, b: string): boolean {
 }
 
 export default function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname.startsWith(PREFIJO_CRON)) {
-    return NextResponse.next()
-  }
-
   const esperado = process.env.PROXY_SHARED_SECRET
 
   // En desarrollo se puede trabajar sin proxy delante mientras no se defina el secreto.

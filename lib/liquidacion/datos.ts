@@ -13,6 +13,7 @@ import { redondearPesos } from '@/lib/format/money'
 import { resolverConceptosBps } from '@/lib/calculo/bps'
 import { calcularLiquidacionMensual } from '@/lib/calculo/liquidacion'
 import { diasDeLicenciaEnRango } from '@/lib/calculo/licencias'
+import { armarHorasExtrasDeLicencia } from './licencia'
 import type { EntradaLiquidacion, ResultadoLiquidacion } from '@/lib/calculo/tipos'
 import type { EstadoDePago } from '@/lib/calculo/cuentaCorriente'
 import { INCLUIR_PAGOS, pagoDeLiquidacion, ultimoPago } from './pago'
@@ -146,6 +147,17 @@ export async function armarContextoLiquidacion(
   // Días comprendidos en algún período de licencia, recortados al mes (§4.15.2, §6.4).
   const diasLicencia = diasDeLicenciaEnRango(licencias, desde, hasta)
 
+  // §7.11 — las horas extras que pagan esos días (null, y sin consultas, si el mes no tiene licencia).
+  const horasExtrasDeLicencia = await armarHorasExtrasDeLicencia({
+    empleadoId,
+    fechaIngreso: empleado.fechaIngreso,
+    fechaEgreso: empleado.fechaEgreso,
+    incluirSinBps: empleado.licenciaIncluyeHorasExtrasSinBps,
+    desde,
+    hasta,
+    licencias,
+  })
+
   const liquidacionesPrevias = previas.map((l) => ({
     id: l.id,
     secuencia: l.secuencia,
@@ -232,6 +244,7 @@ export async function armarContextoLiquidacion(
     }),
     feriados: feriados.map((f) => ({ fecha: f.fecha, noLaborable: f.noLaborable })),
     diasLicencia,
+    ...(horasExtrasDeLicencia ? { horasExtrasDeLicencia } : {}),
     totalYaLiquidadoFormal,
     totalYaLiquidadoInformal,
   }

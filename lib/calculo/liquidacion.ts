@@ -25,6 +25,8 @@ import {
   ultimoDiaDelMes,
 } from '@/lib/format/dates'
 import { calcularBoletos, horasDelDia } from './boletos'
+import { agruparDias, renglonesDeHorasExtrasDeLicencia } from './licenciaValor'
+import { lineaDeHorasExtrasDeLicencia, lineaDeHorasExtrasSinBpsDeLicencia } from './licenciaLineas'
 import { ErrorDatosFaltantes, type DatoFaltante } from './errores'
 import {
   CODIGOS,
@@ -388,6 +390,29 @@ export function calcularLiquidacionMensual(entrada: EntradaLiquidacion): Resulta
     })
   }
 
+  // ── Paso 3.2: horas extras de licencia, un renglón por año de origen (§7.11) ──────────
+  //
+  // Los días de licencia ya están pagos adentro del salario base; lo que se agrega acá es el
+  // promedio de horas extras del año que generó cada día. Es materia gravada, como el salario.
+  // Con valor hora del mes: todos los días del mes lo comparten, así que el renglón es por año.
+  const horasExtrasDeLicencia = entrada.horasExtrasDeLicencia
+    ? renglonesDeHorasExtrasDeLicencia({
+        grupos: agruparDias(entrada.horasExtrasDeLicencia.dias, () => ({
+          salario: salario.salario,
+          conceptosBps: entrada.conceptosBps,
+          valorHora: vhc,
+          valorHoraNegro: entrada.valorHoraNegro,
+        })),
+        promedios: new Map(entrada.horasExtrasDeLicencia.promedios.map((p) => [p.anio, p])),
+        incluirHorasSinBps: entrada.horasExtrasDeLicencia.incluirSinBps,
+      })
+    : { conBps: [], sinBps: [] }
+
+  for (const renglon of horasExtrasDeLicencia.conBps) {
+    totalExtrasConBps = totalExtrasConBps.plus(renglon.importe)
+    lineas.push(lineaDeHorasExtrasDeLicencia(renglon, tablaBase))
+  }
+
   // ── Paso 4: materia gravada = 1 − 2 + 3 ──────────────────────────────────────────────
   const materiaGravada = salarioBase.minus(importeFaltas).plus(totalExtrasConBps)
 
@@ -538,6 +563,11 @@ export function calcularLiquidacionMensual(entrada: EntradaLiquidacion): Resulta
       importe: importeDeHorasExtras(grupo.horas, vhn, grupo.recargoPct),
       signo: 1,
     })
+  }
+
+  // ── Paso 1.1 informal: horas extras sin BPS de licencia, si el empleado las incluye (§7.11) ──
+  for (const renglon of horasExtrasDeLicencia.sinBps) {
+    lineas.push(lineaDeHorasExtrasSinBpsDeLicencia(renglon, 'INFORMAL'))
   }
 
   // ── Paso 9 bis: los boletos de esas horas extras, atrás de ellas ─────────────────────

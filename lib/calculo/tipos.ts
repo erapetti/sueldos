@@ -4,6 +4,8 @@
  */
 import type Decimal from 'decimal.js'
 import type { CausalFaltaValor } from '@/constants/causales'
+import type { DiaDeTramo } from './licenciaTramos'
+import type { PromedioAnual } from './licenciaValor'
 
 /** Horas que trabaja el empleado cada día de la semana (§4.4). */
 export type RegimenHoras = {
@@ -121,6 +123,16 @@ export type EntradaLiquidacion = {
   /** Días comprendidos en algún período de licencia gozada (§4.15.2). */
   diasLicencia: Date[]
   /**
+   * §7.11 — los días hábiles de licencia del mes con su año de origen, y lo que hace falta para
+   * pagar sus horas extras (§6.2 pasos 3.2 y 1.1). Ausente si el mes no tiene licencia.
+   */
+  horasExtrasDeLicencia?: {
+    dias: DiaDeTramo[]
+    promedios: PromedioAnual[]
+    /** `licencia_incluye_horas_extras_sin_bps` del empleado (§4.2). */
+    incluirSinBps: boolean
+  }
+  /**
    * §7.6.1 — lo ya liquidado del período **por libro**: suma de `total_a_pagar_formal` y de
    * `total_a_pagar_informal` de las liquidaciones vigentes anteriores del mismo
    * (empleado, período, tipo). 0 en la secuencia 1.
@@ -218,4 +230,7 @@ export const CODIGOS = {
   HORAS_EXTRAS_SIN_BPS: 'HE_SIN_BPS',
   TOTAL: 'TOTAL',
   SALARIO_VACACIONAL: 'SALARIO_VACACIONAL',
+  SALARIO_VACACIONAL_SIN_BPS: 'SV_SIN_BPS',
+  HORAS_EXTRAS_LICENCIA: 'HE_LICENCIA',
+  HORAS_EXTRAS_SIN_BPS_LICENCIA: 'HE_SIN_BPS_LICENCIA',
 } as const

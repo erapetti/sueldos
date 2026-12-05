@@ -42,7 +42,7 @@ export function horasSemanalesDelRegimen(regimen: RegimenHoras): Decimal {
  * `horasFaltadas` son todas las del día, de cualquier causal y descuenten sueldo o no
  * (§4.6.1, §6.4).
  */
-function hizoLaJornada(dia: DiaDeBoletos, horasFaltadas: number): boolean {
+export function hizoLaJornada(dia: DiaDeBoletos, horasFaltadas: number): boolean {
   return eraDiaDeTrabajo(dia) && horasFaltadas < dia.horasRegimen
 }
 

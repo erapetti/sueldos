@@ -1,20 +1,52 @@
 /**
- * §12 — pruebas de licencia, casos 24, 25, 27, 29, 30, 31 y 32.
- * Los casos 26, 28 y 33, que dependen de la base, están en tests/integracion.test.ts.
+ * §12 — pruebas de licencia, casos 24 a 33 (§4.15, §7.11, §7.12).
+ * Los casos 26 y 33, que dependen de la base, están en tests/integracion.test.ts.
+ * Acá va todo el cálculo puro: días hábiles, generación por año civil, libro, tramos y valorización.
  */
+import Decimal from 'decimal.js'
 import { describe, expect, it } from 'vitest'
 import {
-  aniversariosPendientes,
   calcularDiasHabiles,
-  calcularSalarioVacacional,
+  diasAnualesPorAntiguedad,
   diasDeLicencia,
-  diasGeneradosPorAniversario,
-  saldoDiasLicencia,
+  diasHabilesDeLicencia,
+  fechaHastaPorDias,
+  generacionDelAnio,
+  libroDeLicencia,
+  saldoDeDiasA,
   seSuperponen,
+  type AsientoLicencia,
 } from '@/lib/calculo/licencias'
+import { repartirConsumos, repartirDiasEnTramos } from '@/lib/calculo/licenciaTramos'
+import { lineasDeSalarioVacacional } from '@/lib/calculo/licenciaLineas'
+import {
+  agruparDias,
+  calcularSalarioVacacional,
+  diasTrabajadosEnRango,
+  promedioAnual,
+  renglonesDeHorasExtrasDeLicencia,
+  type PromedioAnual,
+} from '@/lib/calculo/licenciaValor'
 import { calcularLiquidacionMensual } from '@/lib/calculo/liquidacion'
-import { aniversario, antiguedadEnAnios } from '@/lib/format/dates'
-import { D, entradaBase, f, falta } from './helpers'
+import type { ConceptoBpsResuelto } from '@/lib/calculo/tipos'
+import { antiguedadEnAnios } from '@/lib/format/dates'
+import { D, conceptoBps, entradaBase, f, falta, horaExtra, regimenLunesAViernes } from './helpers'
+
+const asiento = (
+  id: string,
+  fechaISO: string,
+  tipo: 'GOCE' | 'AJUSTE',
+  debe: number,
+  haber = 0,
+): AsientoLicencia => ({
+  id,
+  fecha: f(fechaISO),
+  tipo,
+  debe: D(debe),
+  haber: D(haber),
+  concepto: tipo,
+  licenciaId: tipo === 'GOCE' ? `lic-${id}` : null,
+})
 
 describe('24. días hábiles de un período de licencia (§4.15.3)', () => {
   it('descuenta domingos y feriados no laborables, pero no sábados', () => {
@@ -70,40 +102,32 @@ describe('24. días hábiles de un período de licencia (§4.15.3)', () => {
   })
 })
 
-describe('25. salario vacacional (§7.11)', () => {
-  it('salario / 30 × días hábiles', () => {
-    expect(calcularSalarioVacacional(D(65000), D(12)).toFixed(2)).toBe('26000.00')
-    expect(calcularSalarioVacacional(D(60000), D(20)).toFixed(2)).toBe('40000.00')
+describe('24 bis. fecha hasta propuesta por cantidad de días (§4.15.3)', () => {
+  it('20 días desde un lunes saltean los domingos del medio', () => {
+    // Lunes 6/4/2026: 23 días corridos hasta el martes 28/4, con 3 domingos (12, 19 y 26): 20 hábiles.
+    const hasta = fechaHastaPorDias(f('2026-04-06'), 20, [])!
+    expect(hasta.toISOString().slice(0, 10)).toBe('2026-04-28')
+    expect(calcularDiasHabiles(f('2026-04-06'), hasta, []).diasHabiles.toString()).toBe('20')
   })
 
-  it('se registra en pesos enteros', () => {
-    // 57.777 / 30 × 11 = 21.184,90 -> 21.185
-    expect(calcularSalarioVacacional(D(57777), D(11)).toFixed(2)).toBe('21185.00')
-    expect(calcularSalarioVacacional(D(57777), D(11)).isInteger()).toBe(true)
+  it('saltea también los feriados no laborables', () => {
+    const hasta = fechaHastaPorDias(f('2026-04-06'), 20, [{ fecha: f('2026-04-08'), noLaborable: true }])!
+    expect(hasta.toISOString().slice(0, 10)).toBe('2026-04-29')
+    expect(
+      calcularDiasHabiles(f('2026-04-06'), hasta, [{ fecha: f('2026-04-08'), noLaborable: true }])
+        .diasHabiles.toString(),
+    ).toBe('20')
   })
 
-  it('con 0 días hábiles da 0', () => {
-    expect(calcularSalarioVacacional(D(65000), D(0)).toFixed(2)).toBe('0.00')
-  })
-})
-
-describe('27. licencia mayor al saldo disponible', () => {
-  it('el saldo queda negativo, sin bloquear', () => {
-    const movimientos = [
-      { debe: D(0), haber: D(20) },
-      { debe: D(25), haber: D(0) },
-    ]
-    expect(saldoDiasLicencia(movimientos).toString()).toBe('-5')
+  it('el último día es siempre hábil, y los días hábiles son los de diasHabilesDeLicencia', () => {
+    const hasta = fechaHastaPorDias(f('2026-04-11'), 2, [])!
+    // Sábado 11 (hábil), domingo 12 (no), lunes 13.
+    expect(hasta.toISOString().slice(0, 10)).toBe('2026-04-13')
+    expect(diasHabilesDeLicencia(f('2026-04-11'), hasta, [])).toHaveLength(2)
   })
 
-  it('el saldo acumula generaciones y goces', () => {
-    const movimientos = [
-      { debe: D(0), haber: D(20) },
-      { debe: D(0), haber: D(21) },
-      { debe: D(12), haber: D(0) },
-      { debe: D(5), haber: D(0) },
-    ]
-    expect(saldoDiasLicencia(movimientos).toString()).toBe('24')
+  it('con menos de un día no hay fecha', () => {
+    expect(fechaHastaPorDias(f('2026-04-06'), 0, [])).toBeNull()
   })
 })
 
@@ -164,115 +188,662 @@ describe('29. los días de licencia descuentan boletos y no descuentan sueldo (�
   })
 })
 
-describe('30. generación anual de días (§4.15.4)', () => {
+describe('30. generación por año civil (§4.15.4)', () => {
   it.each([
-    [1, 20],
-    [2, 20],
-    [3, 20],
+    [0, 20],
     [4, 20],
     [5, 21],
-    [6, 21],
     [7, 21],
     [8, 22],
     [11, 22],
     [12, 23],
     [15, 23],
     [16, 24],
-  ])('aniversario %i genera %i días', (n, dias) => {
-    expect(diasGeneradosPorAniversario(n)).toBe(dias)
+  ])('antigüedad %i → %i días por año completo', (n, dias) => {
+    expect(diasAnualesPorAntiguedad(n)).toBe(dias)
   })
 
-  it('el aniversario 4 da 20, no 21, aunque int(4/4) sea 1', () => {
-    expect(diasGeneradosPorAniversario(4)).toBe(20)
-    expect(diasGeneradosPorAniversario(5)).toBe(21)
+  it('con antigüedad 4 corresponden 20 días, no 21', () => {
+    expect(diasAnualesPorAntiguedad(4)).toBe(20)
   })
 
-  it('n = 0 no genera nada', () => {
-    expect(diasGeneradosPorAniversario(0)).toBe(0)
+  it('un año completo con antigüedad al 31/12 de 5, 8 y 12 genera 21, 22 y 23', () => {
+    // Ingreso 01/01/2000: el 31/12/2004 tiene 4 años completos y el 31/12/2005, 5.
+    expect(generacionDelAnio(2004, f('2000-01-01'), null)!.dias.toString()).toBe('20')
+    expect(generacionDelAnio(2005, f('2000-01-01'), null)!.dias.toString()).toBe('21')
+    expect(generacionDelAnio(2008, f('2000-01-01'), null)!.dias.toString()).toBe('22')
+    expect(generacionDelAnio(2012, f('2000-01-01'), null)!.dias.toString()).toBe('23')
   })
-})
 
-describe('31. antigüedad (§4.15.4)', () => {
-  it('es 0 durante todo el primer año', () => {
+  it('la antigüedad es 0 el primer año y pasa a 1 el día del aniversario', () => {
     const ingreso = f('2025-06-10')
-    expect(antiguedadEnAnios(ingreso, f('2025-06-10'))).toBe(0)
-    expect(antiguedadEnAnios(ingreso, f('2025-12-31'))).toBe(0)
     expect(antiguedadEnAnios(ingreso, f('2026-06-09'))).toBe(0)
-  })
-
-  it('pasa a 1 el día del primer aniversario', () => {
-    const ingreso = f('2025-06-10')
     expect(antiguedadEnAnios(ingreso, f('2026-06-10'))).toBe(1)
-    expect(antiguedadEnAnios(ingreso, f('2027-06-09'))).toBe(1)
-    expect(antiguedadEnAnios(ingreso, f('2027-06-10'))).toBe(2)
   })
 })
 
-describe('32. ingreso el 29/02', () => {
-  it('el aniversario cae el 28/02 en los años no bisiestos', () => {
-    const ingreso = f('2024-02-29')
-    expect(aniversario(ingreso, 1).toISOString().slice(0, 10)).toBe('2025-02-28')
-    expect(aniversario(ingreso, 2).toISOString().slice(0, 10)).toBe('2026-02-28')
-    expect(aniversario(ingreso, 3).toISOString().slice(0, 10)).toBe('2027-02-28')
+describe('31. primer año incompleto (§4.15.4)', () => {
+  it('ingreso el 01/07: 20 × 184 / 365 = 10,08 días, que se gozan desde el 1/1', () => {
+    const g = generacionDelAnio(2025, f('2025-07-01'), null)!
+    expect(g.diasConVinculo).toBe(184)
+    expect(g.dias.toString()).toBe('10.08')
+    expect(g.fechaCierre.toISOString().slice(0, 10)).toBe('2025-12-31')
   })
 
-  it('vuelve al 29/02 en los años bisiestos', () => {
-    expect(aniversario(f('2024-02-29'), 4).toISOString().slice(0, 10)).toBe('2028-02-29')
+  it('antes del ingreso no hay generación', () => {
+    expect(generacionDelAnio(2024, f('2025-07-01'), null)).toBeNull()
   })
 
-  it('la antigüedad se cuenta contra esa fecha', () => {
-    const ingreso = f('2024-02-29')
-    expect(antiguedadEnAnios(ingreso, f('2025-02-27'))).toBe(0)
-    expect(antiguedadEnAnios(ingreso, f('2025-02-28'))).toBe(1)
+  it('el año en curso no suma al saldo hasta cerrarse', () => {
+    const entrada = { fechaIngreso: f('2025-07-01'), fechaEgreso: null, asientos: [] }
+    const durante = libroDeLicencia({ ...entrada, referencia: f('2025-12-30') })
+    expect(durante.saldo.toString()).toBe('0')
+    expect(durante.enGeneracion?.anio).toBe(2025)
+    const despues = libroDeLicencia({ ...entrada, referencia: f('2026-01-01') })
+    expect(despues.saldo.toString()).toBe('10.08')
+    expect(despues.filas[0]!.concepto).toBe('Generada en 2025: 184 días de vínculo, antigüedad 0')
   })
 })
 
-describe('aniversarios pendientes (§7.12)', () => {
-  it('devuelve todos los que quedaron atrasados, no solo el de hoy', () => {
-    const pendientes = aniversariosPendientes(f('2020-03-15'), f('2026-08-18'), [])
-    expect(pendientes.map((p) => p.n)).toEqual([1, 2, 3, 4, 5, 6])
-    expect(pendientes.map((p) => p.dias)).toEqual([20, 20, 20, 20, 21, 21])
+describe('32. año de egreso (§4.15.4)', () => {
+  it('genera la proporción hasta fecha_egreso, que es su fecha de cierre', () => {
+    const g = generacionDelAnio(2026, f('2020-03-15'), f('2026-06-30'))!
+    expect(g.diasConVinculo).toBe(181)
+    expect(g.dias.toString()).toBe(new Decimal(21).times(181).dividedBy(365).toDecimalPlaces(2).toString())
+    expect(g.fechaCierre.toISOString().slice(0, 10)).toBe('2026-06-30')
   })
 
-  it('saltea los que ya fueron acreditados', () => {
-    const pendientes = aniversariosPendientes(f('2020-03-15'), f('2026-08-18'), [1, 2, 3])
-    expect(pendientes.map((p) => p.n)).toEqual([4, 5, 6])
+  it('con referencia = fecha de egreso el año de egreso ya suma, y después no hay más años', () => {
+    const libro = libroDeLicencia({
+      fechaIngreso: f('2025-07-01'),
+      fechaEgreso: f('2026-06-30'),
+      referencia: f('2026-06-30'),
+      asientos: [],
+    })
+    expect(libro.filas.map((x) => x.clave)).toEqual(['generada-2025', 'generada-2026'])
+    const mas = libroDeLicencia({
+      fechaIngreso: f('2025-07-01'),
+      fechaEgreso: f('2026-06-30'),
+      referencia: f('2030-01-01'),
+      asientos: [],
+    })
+    expect(mas.filas).toHaveLength(2)
   })
 
-  it('no adelanta un aniversario que todavía no llegó', () => {
-    // El aniversario 7 cae el 15/03/2027.
-    const pendientes = aniversariosPendientes(f('2020-03-15'), f('2027-03-14'), [1, 2, 3, 4, 5, 6])
-    expect(pendientes).toHaveLength(0)
+  it('las ausencias no entran en el cálculo: solo cuentan los días con vínculo', () => {
+    // La función no recibe faltas ni licencias: el mismo resultado con o sin ausencias.
+    expect(generacionDelAnio(2025, f('2020-01-01'), null)!.dias.toString()).toBe('21')
+  })
+})
+
+describe('27. saldo y licencia adelantada (§4.15.1)', () => {
+  const entrada = { fechaIngreso: f('2024-01-01'), fechaEgreso: null }
+
+  it('el saldo suma lo generado en años cerrados y resta los goces', () => {
+    // 2024 y 2025 generan 20 cada uno.
+    const asientos = [asiento('a', '2026-03-02', 'GOCE', 12)]
+    expect(saldoDeDiasA({ ...entrada, fecha: f('2026-03-01'), asientos }).toString()).toBe('40')
+    expect(saldoDeDiasA({ ...entrada, fecha: f('2026-03-02'), asientos }).toString()).toBe('28')
   })
 
-  it('lo acredita el mismo día del aniversario', () => {
-    const pendientes = aniversariosPendientes(f('2020-03-15'), f('2027-03-15'), [1, 2, 3, 4, 5, 6])
-    expect(pendientes.map((p) => p.n)).toEqual([7])
-    expect(pendientes[0].dias).toBe(21)
+  it('una licencia mayor al saldo lo deja negativo', () => {
+    const asientos = [asiento('a', '2026-03-02', 'GOCE', 45)]
+    expect(saldoDeDiasA({ ...entrada, fecha: f('2026-03-02'), asientos }).toString()).toBe('-5')
   })
 
-  it('un empleado con menos de un año no genera nada', () => {
-    expect(aniversariosPendientes(f('2026-01-10'), f('2026-08-18'), [])).toHaveLength(0)
+  it('el libro ordena por fecha con la generación antes que los asientos del mismo día', () => {
+    const libro = libroDeLicencia({
+      ...entrada,
+      referencia: f('2026-03-01'),
+      asientos: [asiento('a', '2024-12-31', 'GOCE', 1), asiento('b', '2025-06-01', 'AJUSTE', 0, 5)],
+    })
+    expect(libro.filas.map((x) => x.clave)).toEqual(['generada-2024', 'a', 'b', 'generada-2025'])
+    expect(libro.filas.map((x) => x.saldo.toString())).toEqual(['20', '19', '24', '44'])
+  })
+})
+
+describe('tramos por año de origen (§4.15.5)', () => {
+  const base = { fechaIngreso: f('2024-01-01'), fechaEgreso: null }
+
+  it('consume del año más viejo al más nuevo', () => {
+    // Saldo: 20 de 2024 y 20 de 2025; licencia de 30 días en 2026.
+    const r = repartirConsumos({
+      ...base,
+      referencia: f('2026-03-01'),
+      asientos: [asiento('a', '2026-02-02', 'GOCE', 30)],
+    })
+    expect(r.tramosPorAsiento.get('a')!.map((t) => [t.anioOrigen, t.dias.toString(), t.adelantado])).toEqual([
+      [2024, '20', false],
+      [2025, '10', false],
+    ])
+    expect(r.remanente.map((t) => [t.anioOrigen, t.dias.toString()])).toEqual([[2025, '10']])
+    expect(r.saldo.toString()).toBe('10')
   })
 
-  it('cada pendiente trae la fecha del aniversario', () => {
-    const pendientes = aniversariosPendientes(f('2024-02-29'), f('2026-08-18'), [])
-    expect(pendientes.map((p) => p.fecha.toISOString().slice(0, 10))).toEqual([
-      '2025-02-28',
-      '2026-02-28',
+  it('los goces siguientes siguen donde dejó el anterior', () => {
+    const r = repartirConsumos({
+      ...base,
+      referencia: f('2026-12-01'),
+      asientos: [asiento('a', '2026-02-02', 'GOCE', 15), asiento('b', '2026-05-04', 'GOCE', 15)],
+    })
+    expect(r.tramosPorAsiento.get('b')!.map((t) => [t.anioOrigen, t.dias.toString()])).toEqual([
+      [2024, '5'],
+      [2025, '10'],
+    ])
+  })
+
+  it('un AJUSTE al haber cuenta como generado en el año anterior al de su fecha', () => {
+    const r = repartirConsumos({
+      fechaIngreso: f('2026-03-01'),
+      fechaEgreso: null,
+      referencia: f('2026-06-01'),
+      asientos: [asiento('aj', '2026-01-01', 'AJUSTE', 0, 8), asiento('g', '2026-04-06', 'GOCE', 5)],
+    })
+    expect(r.tramosPorAsiento.get('g')!.map((t) => [t.anioOrigen, t.dias.toString()])).toEqual([[2025, '5']])
+  })
+
+  it('un AJUSTE al debe consume como un goce, sin licencia', () => {
+    const r = repartirConsumos({
+      ...base,
+      referencia: f('2026-03-01'),
+      asientos: [asiento('aj', '2026-01-05', 'AJUSTE', 25)],
+    })
+    expect(r.tramosPorAsiento.get('aj')!.map((t) => [t.anioOrigen, t.dias.toString()])).toEqual([
+      [2024, '20'],
+      [2025, '5'],
+    ])
+  })
+
+  it('licencia adelantada: lo que falta forma un tramo del año siguiente al último que generó', () => {
+    const r = repartirConsumos({
+      ...base,
+      referencia: f('2026-03-01'),
+      asientos: [asiento('a', '2026-02-02', 'GOCE', 45)],
+    })
+    expect(r.tramosPorAsiento.get('a')!.map((t) => [t.anioOrigen, t.dias.toString(), t.adelantado])).toEqual([
+      [2024, '20', false],
+      [2025, '20', false],
+      [2026, '5', true],
+    ])
+    expect(r.saldo.toString()).toBe('-5')
+    expect(r.remanente).toEqual([])
+  })
+
+  it('el adelanto se descuenta de su propio año cuando cierra: no se cuenta dos veces', () => {
+    // 2024 y 2025 generaron 40; en 2026 se gozaron 45 (5 adelantados); 2026 cierra con 20.
+    const r = repartirConsumos({
+      ...base,
+      referencia: f('2027-01-01'),
+      asientos: [asiento('a', '2026-02-02', 'GOCE', 45)],
+    })
+    expect(r.saldo.toString()).toBe('15')
+    expect(r.remanente.map((t) => [t.anioOrigen, t.dias.toString()])).toEqual([[2026, '15']])
+  })
+
+  it('la licencia adelantada de quien todavía no generó nada usa el año del ingreso', () => {
+    const r = repartirConsumos({
+      fechaIngreso: f('2026-03-01'),
+      fechaEgreso: null,
+      referencia: f('2026-06-01'),
+      asientos: [asiento('a', '2026-05-04', 'GOCE', 10)],
+    })
+    expect(r.tramosPorAsiento.get('a')!.map((t) => [t.anioOrigen, t.adelantado])).toEqual([[2026, true]])
+  })
+
+  it('un goce no consume lo que se genera después de su fecha', () => {
+    // El goce del 15/12/2025 no puede usar los 20 días de 2025, que se generan el 31/12.
+    const r = repartirConsumos({
+      ...base,
+      referencia: f('2026-03-01'),
+      asientos: [asiento('a', '2025-12-15', 'GOCE', 25)],
+    })
+    expect(r.tramosPorAsiento.get('a')!.map((t) => [t.anioOrigen, t.dias.toString(), t.adelantado])).toEqual([
+      [2024, '20', false],
+      [2025, '5', true],
+    ])
+  })
+
+  it('reparte los días corridos de la licencia: los primeros son del tramo más viejo', () => {
+    const dias = diasHabilesDeLicencia(f('2026-02-02'), f('2026-02-07'), []) // lunes a sábado
+    const r = repartirDiasEnTramos(dias, [
+      { anioOrigen: 2024, dias: D(4), adelantado: false },
+      { anioOrigen: 2025, dias: D(2), adelantado: false },
+    ])
+    expect(r.map((d) => d.anioOrigen)).toEqual([2024, 2024, 2024, 2024, 2025, 2025])
+  })
+
+  it('un tramo con decimales parte el día donde termina', () => {
+    const dias = diasHabilesDeLicencia(f('2026-02-02'), f('2026-02-04'), [])
+    const r = repartirDiasEnTramos(dias, [
+      { anioOrigen: 2024, dias: D('1.5'), adelantado: false },
+      { anioOrigen: 2025, dias: D('1.5'), adelantado: false },
+    ])
+    expect(r.map((d) => `${d.anioOrigen}:${d.fraccion.toString()}`)).toEqual([
+      '2024:1',
+      '2024:0.5',
+      '2025:0.5',
+      '2025:1',
     ])
   })
 })
 
-describe('días comprendidos en un período de licencia', () => {
-  it('devuelve todos los días corridos, extremos inclusive', () => {
-    const dias = diasDeLicencia(f('2026-04-06'), f('2026-04-10'))
-    expect(dias).toHaveLength(5)
-    expect(dias[0].toISOString().slice(0, 10)).toBe('2026-04-06')
-    expect(dias[4].toISOString().slice(0, 10)).toBe('2026-04-10')
+// ── Valorización (§7.11) ──────────────────────────────────────────────────────
+
+const valores = (
+  valorHora: number,
+  negro: number | null = null,
+  salario = 60000,
+  conceptos: ConceptoBpsResuelto[] = [],
+) => () => ({
+  salario: D(salario),
+  conceptosBps: conceptos,
+  valorHora: D(valorHora),
+  valorHoraNegro: negro === null ? null : D(negro),
+})
+const unTramo = (desde: string, hasta: string, anioOrigen = 2025) =>
+  repartirDiasEnTramos(diasHabilesDeLicencia(f(desde), f(hasta), []), [
+    {
+      anioOrigen,
+      dias: D(diasHabilesDeLicencia(f(desde), f(hasta), []).length),
+      adelantado: false,
+    },
+  ])
+const sinPromedios = new Map<number, PromedioAnual>()
+
+describe('25. salario vacacional (§7.11)', () => {
+  it('sin horas extras: (salario − descuentos BPS) / 30 × días hábiles', () => {
+    // 20 días hábiles (lunes 6/4 al martes 28/4), salario $60.000, descuentos 15 %.
+    const grupos = agruparDias(unTramo('2026-04-06', '2026-04-28'), valores(0, null, 60000, [conceptoBps('Jubilatorio', 15)]))
+    const r = calcularSalarioVacacional({
+      grupos,
+      aportaBps: true,
+      promedios: sinPromedios,
+      incluirHorasSinBps: false,
+    })
+    // bruto 2000 × 20 = 40000; descuento 6000; líquido 34000 = (60000 − 9000) / 30 × 20.
+    expect(r.renglones).toHaveLength(1)
+    expect(r.renglones[0]!.bruto.toString()).toBe('40000')
+    expect(r.renglones[0]!.descuentos[0]!.importe.toString()).toBe('6000')
+    expect(r.totalFormal.toString()).toBe('34000')
+    expect(r.totalInformal.toString()).toBe('0')
   })
 
-  it('un solo día da un solo elemento', () => {
-    expect(diasDeLicencia(f('2026-04-06'), f('2026-04-06'))).toHaveLength(1)
+  it('los descuentos son una línea por concepto, redondeada, y el líquido resta las líneas ya redondeadas', () => {
+    const grupos = agruparDias(
+      unTramo('2026-04-06', '2026-04-17'),
+      valores(0, null, 57777, [conceptoBps('Jubilatorio', 15), conceptoBps('FONASA', 4.5), conceptoBps('FRL', 0.1)]),
+    ) // 11 días hábiles
+    const r = calcularSalarioVacacional({
+      grupos,
+      aportaBps: true,
+      promedios: sinPromedios,
+      incluirHorasSinBps: false,
+    })
+    const [r1] = r.renglones
+    const suma = r1!.descuentos.reduce((a, d) => a.plus(d.importe), D(0))
+    expect(r1!.bruto.toString()).toBe('21185') // 57777 / 30 × 11 = 21184,9
+    expect(suma.isInteger()).toBe(true)
+    expect(r1!.liquido.toString()).toBe(r1!.bruto.minus(suma).toString())
+  })
+
+  it('con horas extras suma el jornal de horas extras del año de origen de cada tramo', () => {
+    // 2025: 312 días trabajados y 312 horas extras, 208 al 100 % y 104 al 150 % → 1 h por día.
+    const promedio: PromedioAnual = {
+      anio: 2025,
+      diasTrabajados: 312,
+      conBps: [
+        { recargoPct: 100, horasDiarias: D(208).dividedBy(312) },
+        { recargoPct: 150, horasDiarias: D(104).dividedBy(312) },
+      ],
+      sinBps: [],
+    }
+    const grupos = agruparDias(unTramo('2026-04-06', '2026-04-11'), valores(300)) // 6 días
+    const r = calcularSalarioVacacional({
+      grupos,
+      aportaBps: true,
+      promedios: new Map([[2025, promedio]]),
+      incluirHorasSinBps: false,
+    })
+    // jornal = 2000 + 300 × (2/3 × 2 + 1/3 × 2,5) = 2000 + 300 × 2,1666… = 2650
+    expect(r.renglones[0]!.jornalHorasExtras.toDecimalPlaces(2).toString()).toBe('650')
+    expect(r.renglones[0]!.horasMensuales.toString()).toBe('30')
+    expect(r.totalFormal.toString()).toBe('15900')
+  })
+
+  it('el sueldo y el valor hora son los de cada día: una licencia que cruza un aumento da dos renglones', () => {
+    const promedio: PromedioAnual = {
+      anio: 2025,
+      diasTrabajados: 300,
+      conBps: [{ recargoPct: 0, horasDiarias: D(1) }],
+      sinBps: [],
+    }
+    const dias = repartirDiasEnTramos(diasHabilesDeLicencia(f('2025-12-29'), f('2026-01-03'), []), [
+      { anioOrigen: 2025, dias: D(6), adelantado: false },
+    ])
+    // El aumento de enero sube el sueldo y el valor hora: cada día se valoriza con el de su mes.
+    const grupos = agruparDias(dias, (fecha) =>
+      fecha.getUTCFullYear() === 2025
+        ? { salario: D(60000), conceptosBps: [], valorHora: D(300), valorHoraNegro: null }
+        : { salario: D(66000), conceptosBps: [], valorHora: D(330), valorHoraNegro: null },
+    )
+    expect(grupos.map((g) => [g.valorHora.toString(), g.dias.toString()])).toEqual([
+      ['300', '3'],
+      ['330', '3'],
+    ])
+    const r = calcularSalarioVacacional({
+      grupos,
+      aportaBps: true,
+      promedios: new Map([[2025, promedio]]),
+      incluirHorasSinBps: false,
+    })
+    expect(r.renglones.map((x) => x.liquido.toString())).toEqual(['6900', '7590']) // (2000+300)×3, (2200+330)×3
+  })
+
+  it('las horas sin BPS van aparte, sin descuentos, solo si el empleado las incluye', () => {
+    const promedio: PromedioAnual = {
+      anio: 2025,
+      diasTrabajados: 300,
+      conBps: [],
+      sinBps: [{ recargoPct: 100, horasDiarias: D(1) }],
+    }
+    const grupos = agruparDias(
+      unTramo('2026-04-06', '2026-04-10'),
+      valores(300, 250, 60000, [conceptoBps('Jubilatorio', 15)]),
+    ) // 5 días
+    const con = calcularSalarioVacacional({
+      grupos,
+      aportaBps: true,
+      promedios: new Map([[2025, promedio]]),
+      incluirHorasSinBps: true,
+    })
+    expect(con.sinBps).toHaveLength(1)
+    expect(con.sinBps[0]!.importe.toString()).toBe('2500') // 250 × 2 × 5
+    expect(con.totalInformal.toString()).toBe('2500')
+    expect(con.totalFormal.toString()).toBe('8500') // (2000 × 5) − 15 %
+    const sin = calcularSalarioVacacional({
+      grupos,
+      aportaBps: true,
+      promedios: new Map([[2025, promedio]]),
+      incluirHorasSinBps: false,
+    })
+    expect(sin.sinBps).toEqual([])
+    expect(sin.totalInformal.toString()).toBe('0')
+  })
+
+  it('un aumento a mitad de año (julio) parte la licencia en dos renglones del mismo año de origen', () => {
+    const dias = repartirDiasEnTramos(diasHabilesDeLicencia(f('2026-06-29'), f('2026-07-04'), []), [
+      { anioOrigen: 2025, dias: D(6), adelantado: false },
+    ])
+    const grupos = agruparDias(dias, (fecha) => ({
+      salario: D(fecha.getUTCMonth() >= 6 ? 63000 : 60000),
+      conceptosBps: [],
+      valorHora: D(fecha.getUTCMonth() >= 6 ? 315 : 300),
+      valorHoraNegro: null,
+    }))
+    expect(grupos.map((g) => [g.anioOrigen, g.salario.toString(), g.dias.toString()])).toEqual([
+      [2025, '60000', '2'],
+      [2025, '63000', '4'],
+    ])
+    const r = calcularSalarioVacacional({ grupos, aportaBps: true, promedios: sinPromedios, incluirHorasSinBps: false })
+    expect(r.renglones.map((x) => x.liquido.toString())).toEqual(['4000', '8400'])
+  })
+
+  it('los conceptos BPS también son los del mes de cada día', () => {
+    const dias = repartirDiasEnTramos(diasHabilesDeLicencia(f('2025-12-30'), f('2026-01-02'), []), [
+      { anioOrigen: 2025, dias: D(4), adelantado: false },
+    ])
+    const grupos = agruparDias(dias, (fecha) => ({
+      salario: D(60000),
+      conceptosBps: [conceptoBps('Jubilatorio', fecha.getUTCFullYear() === 2025 ? 15 : 10)],
+      valorHora: D(300),
+      valorHoraNegro: null,
+    }))
+    const r = calcularSalarioVacacional({ grupos, aportaBps: true, promedios: sinPromedios, incluirHorasSinBps: false })
+    // 2 días a 2000: bruto 4000 − 15 % = 3400 en diciembre; 4000 − 10 % = 3600 en enero.
+    expect(r.renglones.map((x) => x.liquido.toString())).toEqual(['3400', '3600'])
+  })
+
+  it('sin aportes el vacacional es el nominal y va todo a la tabla informal', () => {
+    const promedio: PromedioAnual = {
+      anio: 2025,
+      diasTrabajados: 300,
+      conBps: [],
+      sinBps: [{ recargoPct: 100, horasDiarias: D(1) }],
+    }
+    // Los conceptos BPS del mes no se aplican: no aporta.
+    const grupos = agruparDias(
+      unTramo('2026-04-06', '2026-04-10'),
+      valores(300, 250, 60000, [conceptoBps('Jubilatorio', 15)]),
+    ) // 5 días
+    const r = calcularSalarioVacacional({
+      grupos,
+      aportaBps: false,
+      promedios: new Map([[2025, promedio]]),
+      incluirHorasSinBps: true,
+    })
+    expect(r.tablaDeRenglones).toBe('INFORMAL')
+    expect(r.renglones[0]!.descuentos).toEqual([])
+    expect(r.renglones[0]!.liquido.toString()).toBe('10000') // 2000 × 5, sin descuentos
+    expect(r.totalFormal.toString()).toBe('0')
+    expect(r.totalInformal.toString()).toBe('12500') // + 250 × 2 × 5 de horas sin BPS
+
+    const lineas = lineasDeSalarioVacacional(r)
+    expect(lineas.every((l) => l.tabla === 'INFORMAL')).toBe(true)
+    expect(lineas.filter((l) => l.codigo === 'TOTAL')).toHaveLength(1)
+    expect(lineas.at(-1)!.importe.toString()).toBe('12500')
+  })
+
+  it('con aportes las líneas van a la tabla formal y las horas sin BPS a la informal', () => {
+    const grupos = agruparDias(unTramo('2026-04-06', '2026-04-10'), valores(300, 250))
+    const r = calcularSalarioVacacional({
+      grupos,
+      aportaBps: true,
+      promedios: new Map([
+        [2025, { anio: 2025, diasTrabajados: 300, conBps: [], sinBps: [{ recargoPct: 0, horasDiarias: D(1) }] }],
+      ]),
+      incluirHorasSinBps: true,
+    })
+    const lineas = lineasDeSalarioVacacional(r)
+    expect(lineas.filter((l) => l.tabla === 'FORMAL').map((l) => l.codigo)).toEqual(['SALARIO_VACACIONAL', 'TOTAL'])
+    expect(lineas.filter((l) => l.tabla === 'INFORMAL').map((l) => l.codigo)).toEqual(['SV_SIN_BPS', 'TOTAL'])
+  })
+
+  it('sin días trabajados o sin horas extras el jornal de horas extras vale 0', () => {
+    const grupos = agruparDias(unTramo('2026-04-06', '2026-04-10'), valores(300))
+    const r = calcularSalarioVacacional({
+      grupos,
+      aportaBps: true,
+      promedios: new Map([[2025, promedioAnual({ anio: 2025, diasTrabajados: 0, horasExtras: [], feriados: [], regimenDe: () => null })]]),
+      incluirHorasSinBps: false,
+    })
+    expect(r.totalFormal.toString()).toBe('10000')
+  })
+})
+
+describe('días trabajados y promedio de horas extras (§7.11)', () => {
+  const regimenDe = () => regimenLunesAViernes(8)
+
+  it('cuenta los días con horas de régimen, sin feriados no laborables, licencia ni falta completa', () => {
+    // Semana lunes 6/4 a domingo 12/4: 5 días de régimen.
+    const base = {
+      desde: f('2026-04-06'),
+      hasta: f('2026-04-12'),
+      fechaIngreso: f('2020-01-01'),
+      fechaEgreso: null,
+      regimenDe,
+      feriados: [],
+      diasLicencia: [],
+      faltas: [],
+      horasExtras: [],
+    }
+    expect(diasTrabajadosEnRango(base)).toBe(5)
+    expect(diasTrabajadosEnRango({ ...base, feriados: [{ fecha: f('2026-04-07'), noLaborable: true }] })).toBe(4)
+    expect(diasTrabajadosEnRango({ ...base, diasLicencia: [f('2026-04-08')] })).toBe(4)
+    expect(diasTrabajadosEnRango({ ...base, faltas: [falta('2026-04-09', 8)] })).toBe(4)
+    expect(diasTrabajadosEnRango({ ...base, faltas: [falta('2026-04-09', 4)] })).toBe(5)
+  })
+
+  it('suma los días fuera de régimen con algún renglón de horas, también de 0 horas', () => {
+    const r = diasTrabajadosEnRango({
+      desde: f('2026-04-06'),
+      hasta: f('2026-04-12'),
+      fechaIngreso: f('2020-01-01'),
+      fechaEgreso: null,
+      regimenDe,
+      feriados: [],
+      diasLicencia: [],
+      faltas: [],
+      horasExtras: [{ fecha: f('2026-04-11') }, { fecha: f('2026-04-11') }, { fecha: f('2026-04-12') }],
+    })
+    expect(r).toBe(7)
+  })
+
+  it('un día de licencia con horas extras no suma por la segunda vía', () => {
+    const r = diasTrabajadosEnRango({
+      desde: f('2026-04-06'),
+      hasta: f('2026-04-06'),
+      fechaIngreso: f('2020-01-01'),
+      fechaEgreso: null,
+      regimenDe,
+      feriados: [],
+      diasLicencia: [f('2026-04-06')],
+      faltas: [],
+      horasExtras: [{ fecha: f('2026-04-06') }],
+    })
+    expect(r).toBe(0)
+  })
+
+  it('no cuenta días antes del ingreso ni después del egreso', () => {
+    const r = diasTrabajadosEnRango({
+      desde: f('2026-04-06'),
+      hasta: f('2026-04-12'),
+      fechaIngreso: f('2026-04-08'),
+      fechaEgreso: f('2026-04-10'),
+      regimenDe,
+      feriados: [],
+      diasLicencia: [],
+      faltas: [],
+      horasExtras: [],
+    })
+    expect(r).toBe(3)
+  })
+
+  it('el promedio es horas por recargo sobre días trabajados, y las horas de feriado no laborable no entran', () => {
+    const p = promedioAnual({
+      anio: 2025,
+      diasTrabajados: 312,
+      horasExtras: [
+        horaExtra('2025-03-03', 208, true, 100),
+        horaExtra('2025-03-04', 104, true, 150),
+        // 8 horas al 0 % en un feriado no laborable de lunes: es el feriado trabajado, no hora extra.
+        horaExtra('2025-05-19', 8, true, 0),
+      ],
+      feriados: [{ fecha: f('2025-05-19'), noLaborable: true }],
+      regimenDe,
+    })
+    expect(p.conBps.map((x) => [x.recargoPct, x.horasDiarias.toDecimalPlaces(4).toString()])).toEqual([
+      [100, '0.6667'],
+      [150, '0.3333'],
+    ])
+  })
+
+  it('separa las horas con y sin BPS', () => {
+    const p = promedioAnual({
+      anio: 2025,
+      diasTrabajados: 100,
+      horasExtras: [horaExtra('2025-03-03', 10, true, 100), horaExtra('2025-03-04', 20, false, 100)],
+      feriados: [],
+      regimenDe,
+    })
+    expect(p.conBps[0]!.horasDiarias.toString()).toBe('0.1')
+    expect(p.sinBps[0]!.horasDiarias.toString()).toBe('0.2')
+  })
+})
+
+describe('horas extras de licencia en el sueldo (§6.2 pasos 3.2 y 1.1)', () => {
+  const promedio: PromedioAnual = {
+    anio: 2025,
+    diasTrabajados: 300,
+    conBps: [{ recargoPct: 100, horasDiarias: D(0.5) }],
+    sinBps: [{ recargoPct: 0, horasDiarias: D(1) }],
+  }
+
+  it('un renglón por año de origen, jornal × días del año en el mes', () => {
+    const dias = repartirDiasEnTramos(diasHabilesDeLicencia(f('2026-04-06'), f('2026-04-10'), []), [
+      { anioOrigen: 2024, dias: D(2), adelantado: false },
+      { anioOrigen: 2025, dias: D(3), adelantado: false },
+    ])
+    const r = renglonesDeHorasExtrasDeLicencia({
+      grupos: agruparDias(dias, valores(300, 250)),
+      promedios: new Map([[2025, promedio]]),
+      incluirHorasSinBps: true,
+    })
+    // 2024 no tiene promedio: sin renglón. 2025: 300 × 2 × 0,5 = 300 por día × 3 días.
+    expect(r.conBps.map((x) => [x.anioOrigen, x.dias.toString(), x.importe.toString()])).toEqual([[2025, '3', '900']])
+    expect(r.sinBps.map((x) => [x.anioOrigen, x.importe.toString()])).toEqual([[2025, '750']])
+  })
+
+  it('sin la marca del empleado no hay renglón de horas sin BPS', () => {
+    const dias = unTramo('2026-04-06', '2026-04-10')
+    const r = renglonesDeHorasExtrasDeLicencia({
+      grupos: agruparDias(dias, valores(300, 250)),
+      promedios: new Map([[2025, promedio]]),
+      incluirHorasSinBps: false,
+    })
+    expect(r.sinBps).toEqual([])
+    expect(r.conBps).toHaveLength(1)
+  })
+})
+
+describe('liquidación mensual con días de licencia (§6.2 pasos 3.2 y 1.1)', () => {
+  const dias = repartirDiasEnTramos(diasHabilesDeLicencia(f('2026-04-06'), f('2026-04-10'), []), [
+    { anioOrigen: 2024, dias: D(2), adelantado: false },
+    { anioOrigen: 2025, dias: D(3), adelantado: false },
+  ])
+  const promedios: PromedioAnual[] = [
+    { anio: 2024, diasTrabajados: 300, conBps: [{ recargoPct: 0, horasDiarias: D(1) }], sinBps: [] },
+    {
+      anio: 2025,
+      diasTrabajados: 300,
+      conBps: [{ recargoPct: 100, horasDiarias: D(0.5) }],
+      sinBps: [{ recargoPct: 0, horasDiarias: D(1) }],
+    },
+  ]
+
+  it('agrega un renglón por año de origen, que es materia gravada y lleva descuentos', () => {
+    const r = calcularLiquidacionMensual(
+      entradaBase({
+        diasLicencia: diasDeLicencia(f('2026-04-06'), f('2026-04-10')),
+        horasExtrasDeLicencia: { dias, promedios, incluirSinBps: false },
+      }),
+    )
+    const renglones = r.lineas.filter((l) => l.codigo === 'HE_LICENCIA')
+    // valor hora 500: 2024 → 500 × 1 × 2 días = 1000; 2025 → 500 × 0,5 × 2 = 500 por día × 3 = 1500.
+    expect(renglones.map((l) => l.descripcion)).toEqual([
+      'Horas extras de licencia 2024 (promedio 30,00 h por mes)',
+      'Horas extras de licencia 2025 (promedio 15,00 h por mes)',
+    ])
+    expect(renglones.map((l) => l.importe.toString())).toEqual(['1000', '1500'])
+    expect(renglones.every((l) => l.tabla === 'FORMAL')).toBe(true)
+    expect(r.materiaGravada.toString()).toBe('67500')
+  })
+
+  it('las horas sin BPS van a la informal solo si el empleado las incluye', () => {
+    const entrada = (incluirSinBps: boolean) =>
+      entradaBase({
+        valorHoraNegro: D(400),
+        horasExtrasDeLicencia: { dias, promedios, incluirSinBps },
+      })
+    expect(calcularLiquidacionMensual(entrada(false)).lineas.some((l) => l.codigo === 'HE_SIN_BPS_LICENCIA')).toBe(false)
+    const r = calcularLiquidacionMensual(entrada(true))
+    const l = r.lineas.filter((x) => x.codigo === 'HE_SIN_BPS_LICENCIA')
+    expect(l).toHaveLength(1)
+    expect(l[0]!.tabla).toBe('INFORMAL')
+    expect(l[0]!.importe.toString()).toBe('1200') // 400 × 1 × 3 días de 2025
+  })
+
+  it('sin licencia en el mes no hay renglones', () => {
+    const r = calcularLiquidacionMensual(entradaBase())
+    expect(r.lineas.some((l) => l.codigo.includes('LICENCIA'))).toBe(false)
   })
 })

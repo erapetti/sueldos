@@ -28,9 +28,8 @@ pueda expresar restricciones que en PostgreSQL serían índices parciales.
 | `liquidacion_aplicada_id` | `plan_pagos` | Qué liquidación marcó la cuota como `APLICADA`. Permite que anular una complementaria devuelva a `PENDIENTE` exactamente las cuotas que ella aplicó, y no las de una secuencia anterior del mismo período (§7.6.1) |
 
 **Si tocás alguna de estas tres, releé el §4.14, §4.11 o §7.6.1 antes.** Son restricciones de
-negocio disfrazadas de detalle técnico. La cuarta candidata es
-`licencia_movimientos.anio_aniversario`, cuyo único parcial de §4.15.1 también se apoya en que la
-columna sea NULL fuera de `GENERACION_ANUAL` (§1.10.1).
+negocio disfrazadas de detalle técnico. (Hubo una cuarta, `licencia_movimientos.anio_aniversario`,
+que se fue con la generación por aniversario: ver §1.18.)
 
 **El motor real es MariaDB**, no MySQL 8, y en los `ALTER TABLE` no siempre son intercambiables:
 un CHECK se saca con `DROP CONSTRAINT` y no con `DROP CHECK`, y una columna generada se declara
@@ -778,32 +777,22 @@ guardado en favoritos ahora da 404, que es mejor que dibujar el encabezado con e
 Con una licencia adelantada el saldo queda negativo hasta que llega la generación que la cubre,
 igual que en la cuenta corriente de dinero.
 
-**El consumo no se imputa a un año, y es a propósito.** El §4.15.1 define un saldo único
-—`Σ haber − Σ debe`—; lo único partido por año es el **haber**, porque la generación anual
-acredita un asiento por aniversario (§4.15.4). Se probó lo contrario —imputar cada goce al año
-cuyos días gasta, los más viejos primero, partiendo la licencia en un asiento por año para poder
-ordenar la tabla por `(anio_aniversario, fecha)`— y **se descartó por decisión del dueño del
-proyecto**: obligaba a que `anio_aniversario` llevara dos sentidos distintos según el tipo de
-asiento, y con eso se caían las dos garantías que la columna tiene encima —el único parcial de la
-generación anual, que es lo que hace idempotente al cron de §7.12, y el CHECK que hoy la exige
-solo ahí—. Ordenar por fecha da la misma lectura sin tocar la base.
+**El consumo sí se imputa a un año, pero no se guarda.** Con la generación por año civil (§4.15.4,
+§4.15.5) cada licencia se parte en tramos `(año_origen, días)`, y los tramos se calculan en el
+momento a partir de los asientos (`lib/calculo/licenciaTramos.ts`). Lo guardado sigue siendo un
+asiento `GOCE` por licencia, con el saldo único del §4.15.1: no hay columna de año en la base.
+Ver §1.18.
 
-Lo que se resigna con eso es poder leer el libro por año —«el año 3 generó 20 y se gastaron 15»—.
-Los números no cambian: los días son fungibles y el saldo total es el mismo. Si alguna vez hace
-falta, hay que deducirlo en la consulta y no guardarlo.
-
-**Lo que quedó afuera, por decisión del dueño del proyecto:** ninguna fila lleva a un detalle, así
-que editar la nota de una licencia y borrarla no tienen desde dónde dispararse todavía, y
-`borrarLicencia` quedó como estaba. Falta decidir si va una segunda tabla o si las filas de goce
-llevan a un detalle.
-
-Cuando se haga, **la regla del borrado ya está fijada y no es la que está implementada**: se puede
-borrar una licencia que **no tenga hecho el pago del salario vacacional**, y al borrarla se van
-también su asiento de cuenta corriente y la liquidación de salario vacacional prevista. Hoy
-`borrarLicencia` pide otra cosa —que la liquidación esté **anulada**— así que ese cambio es parte
-del trabajo.
+**El borrado** ya sigue la regla de §7.11: una licencia se borra mientras el salario vacacional no
+tenga ningún pago, y se van con ella su asiento de días, su liquidación y los asientos de esa
+liquidación (con sus contra-asientos, si estaba anulada). La fila de goce lleva un botón de
+borrar con confirmación; apagado, con el motivo, si ya hay un pago.
 
 ### 1.11 El loopback del cron no se puede implementar como está escrito
+
+> Quedó sin efecto el 05/12/2026: se eliminó el cron (§7.12). Se borraron `app/api/cron/`,
+> `lib/auth/cronAuth.ts`, la exclusión de `/api/cron/` en `proxy.ts` y `CRON_TOKEN`. Lo que sigue
+> queda como antecedente. El `location ^~ /api/cron/` de nginx ya no hace falta.
 
 El §7.12 pide que `/api/cron/*` verifique que la conexión viene de loopback. **Next 16 no
 expone la dirección del socket a los route handlers.** Lo único disponible es
@@ -1524,10 +1513,9 @@ declarado explícitamente en `vitest.config.mts` en vez de deducirse del tsconfi
 
 - **Puros** (`liquidacion`, `licencias`, `estado`, `cuentaCorriente`, `formato`) — no tocan la
   base, corren en milisegundos. Acá va todo lo que se pueda.
-- **De integración** (`integracion`, `cron-aumento`, `listados`) — contra la base real, y
+- **De integración** (`integracion`, `aumento`, `listados`) — contra la base real, y
   **solo se corren con `npm run delete_all_data_and_test`**, porque vacían la base.
-  Cubren lo que solo se puede verificar con transacciones: complementarias, idempotencia del
-  cron, permisos, y el conteo de queries del §11.
+  Cubren lo que solo se puede verificar con transacciones: complementarias, permisos, y el conteo de queries del §11.
 
 Los de integración mockean `@/lib/auth/currentUser` y usan `actuarComo()` para cambiar de
 usuario. El stub de `server-only` y los mocks de `next/cache` están en `tests/setup.ts` y
@@ -1666,3 +1654,126 @@ puedan desincronizar. Las cinco columnas entran con **14px de holgura a 640px** 
 fila usa 544 de 558px—, así que agregar una más obliga a recortar otra. Eran 22px hasta que la
 columna del día pasó de 100 a 108px, porque con 56px el input no mostraba los días de dos
 dígitos: las flechas del spinner se comen unos 20px por dentro de la caja.
+
+### 1.18 Licencias: generación por año civil, tramos y valorización reutilizable
+
+Es la implementación de §4.15, §7.11 y §7.12 vigentes. Lo que importa saber para tocarla, y para
+armar la liquidación de egreso (§7.13) encima.
+
+**Dónde está cada cosa.** El cálculo es código puro en tres archivos de `lib/calculo/`, más uno
+que lo dice en líneas de liquidación:
+
+| Archivo | Responde |
+|---|---|
+| `licencias.ts` | días hábiles; días generados por año civil (`generacionDelAnio`, `generacionHasta`); el libro con saldo acumulado (`libroDeLicencia`, `saldoDeDiasA`) |
+| `licenciaTramos.ts` | de qué año son los días que se gozan (`repartirConsumos`, §4.15.5) y cómo caen en cada día hábil (`repartirDiasEnTramos`) |
+| `licenciaValor.ts` | días trabajados y promedio de horas extras del año (`diasTrabajadosEnRango`, `promedioAnual`), jornal, salario vacacional (`calcularSalarioVacacional`) y los renglones de la mensual |
+| `licenciaLineas.ts` | esos cálculos como `LineaLiquidacion` (rótulos incluidos) |
+| `licenciaResumen.ts` | el resumen serializable del diálogo, que también va al `snapshot` |
+
+`lib/liquidacion/licencia.ts` es el puente con la base (`cargarAsientos`, `cargarSeries`,
+`armarPromedios`, `evaluarLicencia`, `armarHorasExtrasDeLicencia`) y `lib/liquidacion/persistir.ts`
+escribe una liquidación confirmada y sus asientos: lo usan la mensual y el salario vacacional, y
+lo va a usar el egreso.
+
+**Qué reutiliza el egreso, sin copiar.** `repartirConsumos({ referencia: fecha_egreso })` devuelve
+`remanente`, el saldo por año de origen (incluido el año de egreso, que cierra ese día) y `saldo`.
+Con `agruparDias` y `calcularSalarioVacacional` se valoriza ese remanente: la licencia no gozada
+es `jornal(A) × días`, sin descuentos, y el salario vacacional es el mismo cálculo sobre el
+líquido. Cambia el mes de referencia del salario y de los conceptos BPS (el de egreso, no el de
+`fecha_desde`). `diasAnualesPorAntiguedad` y `antiguedadEnAnios` sirven para `días_año` de la
+indemnización. Si `saldo` es negativo, no se descuenta (el remanente solo trae años con días a
+favor).
+
+**Decisiones de interpretación**, para revisar si el SPECS dice otra cosa:
+
+- **Todo se valoriza con los valores del mes de cada día de la licencia**: sueldo, valor hora,
+  valor hora «en negro» y conceptos BPS (`ValoresDelMes`, `valoresPorDia`). **Diverge del §7.11**,
+  que dice «el salario vigente se resuelve para el mes de `fecha_desde`»: una licencia que empieza
+  en diciembre y sigue en enero pagaría enero con el sueldo de diciembre. `agruparDias` agrupa por
+  año de origen y valores del mes, así que una licencia que cruza el aumento de julio (o el de
+  enero) da dos renglones, incluso del mismo año de origen. Lo único que se mira en el mes de
+  `fecha_desde` es si aporta, que decide si hay salario vacacional.
+- **Los conceptos BPS no se descuentan del pago del salario vacacional**: se usan para llegar al
+  líquido (`jornal − descuentos`), que es lo que se paga. Se redondean sobre el bruto del renglón
+  (`jornal × días`), no sobre el jornal diario, que acumularía el error de redondeo. En la
+  liquidación va una sola línea por renglón, sin líneas de descuento; el cálculo completo queda
+  en el `snapshot`.
+- **`días_trabajados(A)`**: un día de licencia con horas extras no suma por la segunda vía
+  («fuera de régimen»): tiene régimen. Las horas al 0 % con BPS en feriado no laborable, hasta las
+  del régimen, se excluyen del promedio, como el paso 3.1 las saca del paso 3.
+- **Licencia adelantada**: el año de origen de los días que faltan es el siguiente al último que
+  generó (o el del ingreso si todavía no generó nada). Esa deuda se descuenta de la generación de
+  ese año cuando cierre, así que el saldo no la cuenta dos veces. Para sus horas extras se cuenta
+  hasta el último mes con mensual confirmada; sin ninguno, el jornal de horas extras es 0.
+- **Sin aportes** la mensual emite una sola tabla informal, con las horas «con BPS» que hubiera
+  por datos anteriores, y las sin BPS solo si el empleado las incluye. El salario vacacional es
+  opcional: ver §1.19.
+- **El año en generación** se muestra con los días que generaría al cierre (31/12 o egreso), no
+  con lo devengado a hoy.
+
+**Migración `20261205000000_licencia_por_anio_civil`.** Borra los asientos `GENERACION_ANUAL` (se
+derivan de las fechas), la columna `anio_aniversario`, su único y su CHECK, y quita el valor del
+enum. Agrega `empleados.licencia_incluye_horas_extras_sin_bps`. El saldo inicial de cada empleado
+se carga con un `AJUSTE` al haber, que cuenta como generado en el año anterior al de su fecha
+(§4.15.5). No había licencias registradas, así que no se migran liquidaciones ni pagos.
+
+### 1.19 El salario vacacional de quien no aporta es opcional, por empleado
+
+> Diferencia con las especificaciones surgida el 05/12/2026: el SPECS todavía dice que sin aportes
+> no hay salario vacacional.
+
+**Qué se implementó.** El empleado tiene un campo nuevo, `sin_aportes_genera_salario_vacacional`
+(`BOOLEAN NOT NULL DEFAULT false`, `sinAportesGeneraSalarioVacacional` en Prisma), que se edita en
+el formulario de datos junto a los otros dos: `licencia_incluye_horas_extras_sin_bps` y
+`sin_aportes_genera_aguinaldo`. Hay salario vacacional si el empleado aporta en el mes de
+`fecha_desde`, **o** si no aporta y el campo está encendido. Apagado, todo sigue como en el SPECS:
+la licencia descuenta días y nada más.
+
+Sin aportes y con el campo encendido:
+
+- el vacacional es el **nominal**: no hay conceptos BPS que aplicar, aunque un mes posterior de la
+  licencia sí aportara (`calcularSalarioVacacional` recibe `aportaBps` y no los aplica);
+- va **todo a la tabla informal y al libro informal**, con una sola línea de total; no hay tabla
+  formal. Las horas sin BPS suman según su propio campo y caen en la misma tabla;
+- la liquidación, el asiento, el pago bancario y el borrado funcionan igual que con aportes: la
+  persistencia ya era genérica sobre los dos libros;
+- el valor del campo queda en el `snapshot` (`sinAportesGeneraSalarioVacacional`);
+- el diálogo de licencia lo dice, y en los dos casos sin vacacional o informal lleva un enlace al
+  formulario del empleado para cambiarlo.
+
+**Lo reutiliza el egreso.** El campo afecta también a la liquidación de egreso (§7.13): el salario
+vacacional de la licencia no gozada se paga si aporta en el mes de egreso o si el campo está
+encendido, con el mismo cálculo (`calcularSalarioVacacional` con `aportaBps` del mes de egreso).
+
+**Textos del SPECS que hay que ajustar** (no se tocó el SPECS):
+
+- **§4.2:** fila nueva `sin_aportes_genera_salario_vacacional`, `BOOLEAN NOT NULL DEFAULT false`,
+  «si el empleado que no aporta cobra igual el salario vacacional, en la tabla informal (§7.11,
+  §7.13). Se edita en el formulario del empleado».
+- **§7.11:** el punto del diálogo sobre «si en el mes de `fecha_desde` el empleado no aporta, el
+  diálogo dice que la licencia no genera salario vacacional»; el párrafo «Solo con aportes»; y los
+  efectos 3 y 4 de «Efectos al confirmar», que hoy no ocurren sin aportes. Con el campo encendido
+  ocurren, con todo en la tabla y el libro informales.
+- **§6.3:** menciona que en los meses sin aportes no se genera salario vacacional.
+- **§7.13:** «Salario vacacional de la licencia no gozada … solo si aporta en el mes de egreso»:
+  pasa a «si aporta, o si `sin_aportes_genera_salario_vacacional` está encendido».
+- **§12:** el caso 25 («si en ese mes el empleado no aporta, la licencia descuenta sus días y no
+  genera salario vacacional») y el caso 26 («dos, si ese mes no aporta»); las líneas del caso de
+  egreso «Sin aportes en septiembre, paga los 19,14 jornales sin salario vacacional» y el caso 91
+  («Despido sin aportes en el mes de egreso: … sin salario vacacional»), que valen con el campo
+  apagado. Casos nuevos sugeridos: el vacacional de quien no aporta con el campo encendido va al
+  libro informal sin descuentos y se puede borrar; con el campo apagado no hay liquidación ni
+  asiento.
+
+**Migración `20261205000100_sin_aportes_genera_vacacional`:** agrega la columna con default
+`false`; los empleados existentes quedan como estaban.
+
+### 1.20 Otras diferencias con el SPECS surgidas el 05/12/2026
+
+- **El sueldo, el valor hora y los conceptos BPS del salario vacacional son los del mes de cada día
+  de la licencia**, y no los del mes de `fecha_desde` como decía el §7.11 (ajustado después en el
+  SPECS). El detalle está en §1.18.
+- **`trabajo_sin_aporte_genera_aguinaldo` se llama `sin_aportes_genera_aguinaldo`** en el SPECS.
+  El campo todavía no existe en la base ni en el código (el aguinaldo no está implementado): cuando
+  se cree, tiene que nacer con ese nombre.

@@ -11,7 +11,7 @@ import { exigirEdicion } from '@/lib/auth/guards'
 import { ErrorNegocio, ejecutar, exito, validar } from '@/lib/acciones/resultado'
 import { anularLiquidacion as esquemaAnular, confirmarLiquidacion } from '@/lib/validacion/esquemas'
 import { calcularPeriodo } from '@/lib/liquidacion/datos'
-import { aColumnaImporte } from '@/lib/db/mapeo'
+import { crearAsientosDeLiquidacion, crearLiquidacionConfirmada } from '@/lib/liquidacion/persistir'
 import { asientosDeLiquidacion, conceptoDeAsiento } from '@/lib/calculo/cuentaCorriente'
 import type { Libro, ResultadoLiquidacion } from '@/lib/calculo/tipos'
 import { formatearPeriodo, hoy, parsePeriodo, primerDiaDelMes } from '@/lib/format/dates'
@@ -116,39 +116,15 @@ export async function confirmarLiquidacionMensual(entrada: unknown) {
     )
 
     const liquidacion = await prisma.$transaction(async (tx) => {
-      const creada = await tx.liquidacion.create({
-        data: {
-          empleadoId: empleado.id,
-          periodo,
-          tipo: 'MENSUAL',
-          secuencia: contexto.proximaSecuencia,
-          estado: 'CONFIRMADA',
-          totalRecalculado: aColumnaImporte(resultado.totalRecalculado),
-          totalYaLiquidado: aColumnaImporte(resultado.totalYaLiquidado),
-          totalAPagar: aColumnaImporte(resultado.totalAPagar),
-          totalRecalculadoFormal: aColumnaImporte(resultado.totalRecalculadoFormal),
-          totalRecalculadoInformal: aColumnaImporte(resultado.totalRecalculadoInformal),
-          totalAPagarFormal: aColumnaImporte(resultado.totalAPagarFormal),
-          totalAPagarInformal: aColumnaImporte(resultado.totalAPagarInformal),
-          snapshot: armarSnapshot(resultado, contexto.entrada),
-          ukVigente: 1,
-          confirmadaEn: new Date(),
-          confirmadaPor: usuario.id,
-          creadoPor: usuario.id,
-          modificadoPor: usuario.id,
-          lineas: {
-            create: resultado.lineas.map((l) => ({
-              orden: l.orden,
-              tabla: l.tabla,
-              codigo: l.codigo,
-              descripcion: l.descripcion,
-              cantidad: l.cantidad ? l.cantidad.toDecimalPlaces(4).toString() : null,
-              valorUnitario: l.valorUnitario ? l.valorUnitario.toDecimalPlaces(4).toString() : null,
-              importe: aColumnaImporte(l.importe),
-              signo: l.signo,
-            })),
-          },
-        },
+      const creada = await crearLiquidacionConfirmada(tx, {
+        empleadoId: empleado.id,
+        periodo,
+        tipo: 'MENSUAL',
+        secuencia: contexto.proximaSecuencia,
+        usuarioId: usuario.id,
+        totales: resultado,
+        snapshot: armarSnapshot(resultado, contexto.entrada),
+        lineas: resultado.lineas,
       })
 
       // §7.6.1 — solo se marcan las que estaban PENDIENTE; las ya aplicadas no se tocan.
@@ -164,33 +140,20 @@ export async function confirmarLiquidacionMensual(entrada: unknown) {
         })
       }
 
-      /*
-        Cada asiento lleva su propio instante de creación, un milisegundo después del anterior:
-        la cuenta se ordena por fecha y creación, y con el mismo instante el sueldo y su plan
-        de pagos podrían salir en cualquier orden.
-      */
-      const instante = Date.now()
-      for (const [i, asiento] of asientos.entries()) {
-        await tx.cuentaCorriente.create({
-          data: {
-            empleadoId: empleado.id,
-            fecha: hoy(),
-            tipo: 'LIQUIDACION',
-            libro: asiento.libro,
-            debe: asiento.monto.isNegative() ? aColumnaImporte(asiento.monto.abs()) : '0',
-            haber: asiento.monto.isNegative() ? '0' : aColumnaImporte(asiento.monto),
-            concepto: conceptoDeAsiento(
-              asiento.tipo,
-              formatearPeriodo(periodo),
-              esComplementaria ? contexto.proximaSecuencia : null,
-            ),
-            liquidacionId: creada.id,
-            creadoEn: new Date(instante + i),
-            creadoPor: usuario.id,
-            modificadoPor: usuario.id,
-          },
-        })
-      }
+      await crearAsientosDeLiquidacion(tx, {
+        empleadoId: empleado.id,
+        liquidacionId: creada.id,
+        usuarioId: usuario.id,
+        asientos: asientos.map((asiento) => ({
+          libro: asiento.libro,
+          monto: asiento.monto,
+          concepto: conceptoDeAsiento(
+            asiento.tipo,
+            formatearPeriodo(periodo),
+            esComplementaria ? contexto.proximaSecuencia : null,
+          ),
+        })),
+      })
 
       await auditar(
         {

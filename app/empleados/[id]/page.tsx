@@ -71,6 +71,8 @@ export default async function PaginaFicha({
         celular: datos.empleado.celular,
         direccion: datos.empleado.direccion,
         cedula: datos.empleado.cedula,
+        licenciaIncluyeHorasExtrasSinBps: datos.empleado.licenciaIncluyeHorasExtrasSinBps,
+        sinAportesGeneraSalarioVacacional: datos.empleado.sinAportesGeneraSalarioVacacional,
         activo: datos.empleado.activo,
         visible: datos.empleado.visible,
       }}

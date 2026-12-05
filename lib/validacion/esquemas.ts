@@ -131,6 +131,9 @@ export const datosEmpleado = z.object({
     .optional()
     .or(z.literal(''))
     .refine((v) => !v || cedulaValida(v), 'El dígito verificador de la cédula no cierra'),
+  // §4.2 — solo lo trae el formulario de datos; el alta no lo pide (arranca en false).
+  licenciaIncluyeHorasExtrasSinBps: z.boolean().optional(),
+  sinAportesGeneraSalarioVacacional: z.boolean().optional(),
 })
 
 /**

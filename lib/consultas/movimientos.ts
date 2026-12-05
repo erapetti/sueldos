@@ -18,9 +18,9 @@ import 'server-only'
 import Decimal from 'decimal.js'
 import { prisma } from '@/lib/db/prisma'
 import { aDecimal, type DecimalPrisma } from '@/lib/db/mapeo'
-import { conSaldoAcumulado } from '@/lib/calculo/cuentaCorriente'
-import { saldoDiasLicencia } from '@/lib/calculo/licencias'
-import { aISO, formatearFecha, formatearPeriodo, primerDiaDelMes } from '@/lib/format/dates'
+import { libroDeLicencia } from '@/lib/calculo/licencias'
+import { cargarAsientos } from '@/lib/liquidacion/licencia'
+import { aISO, formatearFecha, formatearPeriodo, hoy, primerDiaDelMes } from '@/lib/format/dates'
 import type { Libro } from '@/lib/calculo/tipos'
 
 /** Fila del listado de préstamos. Los importes viajan como string, como en el resto. */
@@ -322,18 +322,22 @@ export type PeriodoGozado = {
   hasta: string
   /** §4.15.3 — los días hábiles del período, que son los que consumió. */
   diasHabiles: string
+  /** Lo que se pagó de salario vacacional (los dos libros), o `null` si no generó: ese mes no aportaba. */
   salarioVacacional: string | null
   liquidacionAnulada: boolean
+  /** §7.11 — se puede borrar mientras su salario vacacional no tenga ningún pago. */
+  borrable: boolean
 }
 
 /** Fila del estado de cuenta de días (§4.15.1). */
 export type FilaLicencia = {
+  /** `generada-AAAA` o el id del asiento. */
   id: string
   fecha: string
   fechaISO: string
-  tipo: string
+  tipo: 'GENERADA' | 'GOCE' | 'AJUSTE'
   concepto: string
-  /** Días consumidos y generados, como los guarda el libro. */
+  /** Días consumidos y generados. */
   debe: string
   haber: string
   saldoAcumulado: string
@@ -342,71 +346,82 @@ export type FilaLicencia = {
 }
 
 export type LibroDeLicencia = {
-  /** §4.15.1 — Σ haber − Σ debe. Puede ser negativo: licencia adelantada. */
+  /** §4.15.1 — saldo al final del libro. Puede ser negativo: licencia adelantada. */
   saldoDias: string
+  /** §4.15.4 — el año en curso, que todavía no suma al saldo. */
+  enGeneracion: { anio: number; diasConVinculo: number; dias: string } | null
   filas: FilaLicencia[]
 }
 
 /**
- * §4.15.1 — el estado de cuenta de días, que es a la vez el listado de licencias: las filas de
- * goce traen el período que las generó, así que las dos tablas que había en Datos/Licencia
- * —el libro y «Períodos gozados»— quedan condensadas en una.
+ * §4.15.1 y §7.12 — el estado de cuenta de días, que es a la vez el listado de licencias: las filas
+ * de goce traen el período que las generó.
  *
- * **Ordenado por fecha**, como cualquier libro, y el saldo acumulado corre en ese orden. Los días
- * no se imputan a un año: el §4.15.1 define un saldo único —`Σ haber − Σ debe`— y el año solo
- * existe en el haber, porque la generación anual acredita un asiento por aniversario (§4.15.4).
- * Con una licencia adelantada el saldo queda negativo hasta que llega la generación que la cubre,
- * igual que en la cuenta corriente de dinero.
+ * Los días generados no se guardan: salen de `libroDeLicencia` con la fecha de hoy, junto con los
+ * asientos guardados, ordenados por fecha y con saldo acumulado. Entrar a la pantalla no escribe
+ * nada, y corregir `fecha_ingreso` se refleja solo.
  */
 export async function listarLicencias(empleadoId: string): Promise<LibroDeLicencia> {
-  const movimientos = await prisma.licenciaMovimiento.findMany({
-    where: { empleadoId },
-    include: {
-      licencia: {
-        include: { liquidacion: { select: { totalAPagar: true, estado: true } } },
+  const [empleado, asientos, licencias] = await Promise.all([
+    prisma.empleado.findUniqueOrThrow({
+      where: { id: empleadoId },
+      select: { fechaIngreso: true, fechaEgreso: true },
+    }),
+    cargarAsientos(empleadoId),
+    prisma.licencia.findMany({
+      where: { empleadoId },
+      include: {
+        liquidacion: {
+          select: {
+            totalAPagar: true,
+            estado: true,
+            movimientos: { where: { tipo: 'PAGO' }, select: { id: true }, take: 1 },
+          },
+        },
       },
-    },
-    orderBy: [{ fecha: 'asc' }, { creadoEn: 'asc' }],
+    }),
+  ])
+  const licenciaPorId = new Map(licencias.map((l) => [l.id, l]))
+
+  const libro = libroDeLicencia({
+    fechaIngreso: empleado.fechaIngreso,
+    fechaEgreso: empleado.fechaEgreso,
+    referencia: hoy(),
+    asientos,
   })
 
-  const conSaldo = conSaldoAcumulado(
-    movimientos.map((m) => ({
-      id: m.id,
-      fecha: formatearFecha(m.fecha),
-      fechaISO: aISO(m.fecha),
-      tipo: m.tipo,
-      concepto: m.concepto,
-      debe: aDecimal(m.debe),
-      haber: aDecimal(m.haber),
-      licencia: m.licencia,
-    })),
-  )
-
   return {
-    saldoDias: saldoDiasLicencia(
-      movimientos.map((m) => ({ debe: aDecimal(m.debe), haber: aDecimal(m.haber) })),
-    ).toString(),
-    filas: conSaldo.map((m) => ({
-      id: m.id,
-      fecha: m.fecha,
-      fechaISO: m.fechaISO,
-      tipo: m.tipo,
-      concepto: m.concepto,
-      debe: m.debe.toString(),
-      haber: m.haber.toString(),
-      saldoAcumulado: m.saldoAcumulado.toString(),
-      periodo: m.licencia
-        ? {
-            licenciaId: m.licencia.id,
-            desde: formatearFecha(m.licencia.fechaDesde),
-            hasta: formatearFecha(m.licencia.fechaHasta),
-            diasHabiles: aDecimal(m.licencia.diasHabiles).toString(),
-            salarioVacacional: m.licencia.liquidacion
-              ? aDecimal(m.licencia.liquidacion.totalAPagar).toFixed(2)
-              : null,
-            liquidacionAnulada: m.licencia.liquidacion?.estado === 'ANULADA',
-          }
-        : null,
-    })),
+    saldoDias: libro.saldo.toString(),
+    enGeneracion: libro.enGeneracion && {
+      anio: libro.enGeneracion.anio,
+      diasConVinculo: libro.enGeneracion.diasConVinculo,
+      dias: libro.enGeneracion.dias.toString(),
+    },
+    filas: libro.filas.map((fila) => {
+      const licencia = fila.asiento?.licenciaId ? licenciaPorId.get(fila.asiento.licenciaId) : undefined
+      return {
+        id: fila.clave,
+        fecha: formatearFecha(fila.fecha),
+        fechaISO: aISO(fila.fecha),
+        tipo: fila.tipo,
+        concepto: fila.concepto,
+        debe: fila.debe.toString(),
+        haber: fila.haber.toString(),
+        saldoAcumulado: fila.saldo.toString(),
+        periodo: licencia
+          ? {
+              licenciaId: licencia.id,
+              desde: formatearFecha(licencia.fechaDesde),
+              hasta: formatearFecha(licencia.fechaHasta),
+              diasHabiles: aDecimal(licencia.diasHabiles).toString(),
+              salarioVacacional: licencia.liquidacion
+                ? aDecimal(licencia.liquidacion.totalAPagar).toFixed(2)
+                : null,
+              liquidacionAnulada: licencia.liquidacion?.estado === 'ANULADA',
+              borrable: !licencia.liquidacion || licencia.liquidacion.movimientos.length === 0,
+            }
+          : null,
+      }
+    }),
   }
 }

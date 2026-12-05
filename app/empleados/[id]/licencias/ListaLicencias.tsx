@@ -7,15 +7,22 @@
  * gozados» por separado es la misma información: cada asiento `GOCE` *es* una licencia gozada,
  * así que el período y el salario vacacional que generó (§7.11) van en su propia fila.
  *
- * **Ordenada por fecha**, como cualquier libro, con el saldo corriendo en ese orden: el año de
- * aniversario solo existe en el haber —lo acredita la generación anual (§4.15.4)— y el consumo no
- * se imputa a ninguno, porque el §4.15.1 define un saldo único. El año va dicho en el concepto de
- * la generación, que es donde significa algo.
+ * **Ordenada por fecha**, como cualquier libro, con el saldo corriendo en ese orden. Los días
+ * generados no están guardados: son filas calculadas del libro, una por año civil cerrado
+ * (§4.15.4), y el año en curso se informa aparte como «en generación».
  *
  * **Ninguna fila lleva a un detalle**, por decisión del dueño del proyecto: la pantalla es el
- * saldo, la tabla y el alta. Editar la nota y borrar una licencia quedan para más adelante.
+ * saldo, la tabla y el alta. Lo único que se hace sobre una fila es **borrar** la licencia, y
+ * solo si su salario vacacional no tiene ningún pago (§7.11).
  */
+
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { DialogoDeAccion } from '@/components/dominio/DialogoDeAccion'
+import { useAccion } from '@/hooks/useAccion'
+import { borrarLicencia } from '@/actions/licencias'
 import { BotonAgregar } from '@/components/dominio/BotonAgregar'
 import { DialogoLicencia } from '@/components/dominio/DialogoLicencia'
 import {
@@ -29,6 +36,55 @@ import {
 import { cn } from '@/lib/utils'
 import { formatearDias, formatearImporte } from '@/lib/format/money'
 import type { FilaLicencia, LibroDeLicencia } from '@/lib/consultas/movimientos'
+
+/**
+ * El botón de borrar de una fila de goce, con su confirmación. Apagado, con el motivo en el
+ * tooltip, si el salario vacacional ya tiene un pago (§7.11).
+ */
+function BorrarLicencia({ fila }: { fila: FilaLicencia }) {
+  const router = useRouter()
+  const { ejecutar, enviando } = useAccion<undefined>()
+  const [abierto, setAbierto] = useState(false)
+  const periodo = fila.periodo
+  if (!periodo) return null
+
+  function confirmar() {
+    ejecutar(() => borrarLicencia(periodo!.licenciaId), {
+      onExito: () => {
+        setAbierto(false)
+        router.refresh()
+      },
+    })
+  }
+
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={`Borrar la licencia del ${periodo.desde} al ${periodo.hasta}`}
+        title={periodo.borrable ? 'Borrar la licencia' : 'El salario vacacional ya tiene un pago'}
+        disabled={!periodo.borrable}
+        onClick={() => setAbierto(true)}
+      >
+        <Trash2 className="size-4" />
+      </Button>
+      <DialogoDeAccion
+        abierto={abierto}
+        onCerrar={() => setAbierto(false)}
+        titulo="¿Borrar esta licencia?"
+        descripcion={`La licencia del ${periodo.desde} al ${periodo.hasta} deja de existir: los ${formatearDias(periodo.diasHabiles)} vuelven al saldo${
+          periodo.salarioVacacional ? ' y se borra su salario vacacional con sus asientos' : ''
+        }. Si su mes ya tiene una liquidación confirmada, esa liquidación no se recalcula. No se puede deshacer.`}
+        etiquetaConfirmar="Borrar la licencia"
+        etiquetaEnviando="Borrando…"
+        onConfirmar={confirmar}
+        enviando={enviando}
+        peligrosa
+      />
+    </>
+  )
+}
 
 /** Los días de una columna del libro: en blanco cuando ese asiento no mueve ese lado. */
 function dias(valor: string): string {
@@ -80,6 +136,12 @@ export function ListaLicencias({
           </>
         ) : null,
     },
+    {
+      clave: 'acciones',
+      etiqueta: <span className="sr-only">Acciones</span>,
+      derecha: true,
+      celda: (f) => (f.periodo && !empleada.soloLectura ? <BorrarLicencia fila={f} /> : null),
+    },
   ]
 
   return (
@@ -108,6 +170,14 @@ export function ListaLicencias({
         filas={libro.filas}
         vacio="Todavía no hay movimientos de licencia."
       />
+
+      {libro.enGeneracion ? (
+        <p className="text-sm text-muted-foreground">
+          En generación en {libro.enGeneracion.anio}: {formatearDias(libro.enGeneracion.dias)} (
+          {libro.enGeneracion.diasConVinculo} días de vínculo). Se suman al saldo cuando cierra el
+          año.
+        </p>
+      ) : null}
 
       <DialogoLicencia
         abierto={alta}

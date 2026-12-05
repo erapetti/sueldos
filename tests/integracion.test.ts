@@ -28,7 +28,7 @@ import {
 } from '@/actions/series'
 import { calcularPeriodo } from '@/lib/liquidacion/datos'
 import { guardarHorasExtras, guardarFaltas, guardarPagoAdicional } from '@/actions/novedades'
-import { registrarLicencia } from '@/actions/licencias'
+import { borrarLicencia, registrarLicencia } from '@/actions/licencias'
 import { cambiarVisibilidad, crearEmpleado } from '@/actions/empleados'
 import { INCLUIR_PAGOS, pagoDeLiquidacion } from '@/lib/liquidacion/pago'
 
@@ -706,20 +706,9 @@ describe('20. complementaria con cuotas ya aplicadas', () => {
 
 describe('26. registrar una licencia crea las cuatro cosas del §7.11', () => {
   it('en una transacción, y el saldo de días baja exactamente en dias_habiles', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
-
-    await prisma.licenciaMovimiento.create({
-      data: {
-        empleadoId: empleado.id,
-        fecha: fecha(2021, 1, 1),
-        tipo: 'GENERACION_ANUAL',
-        debe: '0',
-        haber: '20',
-        concepto: 'Generación anual — 1 años',
-        anioAniversario: 1,
-      },
-    })
-    expect(await saldoDeDias(empleado.id)).toBe('20')
+    // Ingreso el 1/1/2025: el año 2025 completo genera 20 días, que se gozan desde el 1/1/2026 (§4.15.4).
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id, fechaIngreso: fecha(2025, 1, 1) })
+    expect(await saldoDeDias(empleado.id, '2026-04-06')).toBe('20')
 
     // Lunes 6/4 al viernes 17/4 de 2026: 12 días corridos, 1 domingo → 11 hábiles.
     const resultado = await registrarLicencia({
@@ -752,11 +741,96 @@ describe('26. registrar una licencia crea las cuatro cosas del §7.11', () => {
     })
     expect(asiento.haber.toString()).toBe('23833')
 
-    expect(await saldoDeDias(empleado.id)).toBe('9')
+    expect(await saldoDeDias(empleado.id, '2026-04-30')).toBe('9')
+  })
+
+  it('sin aportes y con el campo apagado, la licencia descuenta días y no genera vacacional', async () => {
+    const empleado = await crearEmpleadoDePrueba({
+      duenoId: dueno.id,
+      fechaIngreso: fecha(2025, 1, 1),
+      aportaBps: false,
+    })
+    const r = await registrarLicencia({
+      empleadoId: empleado.id,
+      fechaDesde: '2026-04-06',
+      fechaHasta: '2026-04-17',
+    })
+    expect(r.ok).toBe(true)
+    expect(await prisma.licencia.count({ where: { empleadoId: empleado.id } })).toBe(1)
+    expect(await prisma.liquidacion.count({ where: { empleadoId: empleado.id } })).toBe(0)
+    expect(await prisma.cuentaCorriente.count({ where: { empleadoId: empleado.id } })).toBe(0)
+    expect(await saldoDeDias(empleado.id, '2026-04-30')).toBe('9')
+  })
+
+  it('sin aportes y con el campo encendido, el vacacional va al libro informal sin descuentos y se puede borrar', async () => {
+    const empleado = await crearEmpleadoDePrueba({
+      duenoId: dueno.id,
+      fechaIngreso: fecha(2025, 1, 1),
+      aportaBps: false,
+    })
+    await prisma.empleado.update({
+      where: { id: empleado.id },
+      data: { sinAportesGeneraSalarioVacacional: true },
+    })
+
+    const r = await registrarLicencia({
+      empleadoId: empleado.id,
+      fechaDesde: '2026-04-06',
+      fechaHasta: '2026-04-17',
+    })
+    expect(r.ok).toBe(true)
+
+    const liquidacion = await prisma.liquidacion.findFirstOrThrow({
+      where: { empleadoId: empleado.id, tipo: 'SALARIO_VACACIONAL' },
+      include: { lineas: { orderBy: { orden: 'asc' } } },
+    })
+    // 65.000 / 30 × 11 = 23.833,33 → 23.833, todo informal.
+    expect(liquidacion.totalAPagar.toString()).toBe('23833')
+    expect(liquidacion.totalAPagarFormal.toString()).toBe('0')
+    expect(liquidacion.totalAPagarInformal.toString()).toBe('23833')
+    expect(liquidacion.lineas.every((l) => l.tabla === 'INFORMAL')).toBe(true)
+
+    const asientos = await prisma.cuentaCorriente.findMany({ where: { empleadoId: empleado.id } })
+    expect(asientos.map((a) => [a.libro, a.haber.toString()])).toEqual([['INFORMAL', '23833']])
+
+    const licencia = await prisma.licencia.findFirstOrThrow({ where: { empleadoId: empleado.id } })
+    expect((await borrarLicencia(licencia.id)).ok).toBe(true)
+    expect(await prisma.liquidacion.count({ where: { empleadoId: empleado.id } })).toBe(0)
+    expect(await prisma.cuentaCorriente.count({ where: { empleadoId: empleado.id } })).toBe(0)
+    expect(await prisma.licenciaMovimiento.count({ where: { empleadoId: empleado.id } })).toBe(0)
+  })
+
+  it('no se puede borrar una licencia cuyo salario vacacional ya tiene un pago', async () => {
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id, fechaIngreso: fecha(2025, 1, 1) })
+    await registrarLicencia({
+      empleadoId: empleado.id,
+      fechaDesde: '2026-04-06',
+      fechaHasta: '2026-04-17',
+    })
+    const liquidacion = await prisma.liquidacion.findFirstOrThrow({
+      where: { empleadoId: empleado.id, tipo: 'SALARIO_VACACIONAL' },
+    })
+    await prisma.cuentaCorriente.create({
+      data: {
+        empleadoId: empleado.id,
+        fecha: fecha(2026, 4, 3),
+        tipo: 'PAGO',
+        libro: 'FORMAL',
+        debe: '23833',
+        haber: '0',
+        concepto: 'Pago',
+        liquidacionId: liquidacion.id,
+      },
+    })
+    const licencia = await prisma.licencia.findFirstOrThrow({ where: { empleadoId: empleado.id } })
+    const borrado = await borrarLicencia(licencia.id)
+    expect(borrado.ok).toBe(false)
+    expect(await prisma.licencia.count({ where: { empleadoId: empleado.id } })).toBe(1)
   })
 
   it('27. una licencia mayor al saldo se guarda y deja el saldo negativo', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    // Ingreso en 2026: todavía no generó nada, así que los 11 días son adelantados.
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id, fechaIngreso: fecha(2026, 1, 1) })
 
     const resultado = await registrarLicencia({
       empleadoId: empleado.id,
@@ -765,7 +839,7 @@ describe('26. registrar una licencia crea las cuatro cosas del §7.11', () => {
     })
     expect(resultado.ok).toBe(true)
     if (resultado.ok) expect(resultado.aviso).toContain('-11')
-    expect(await saldoDeDias(empleado.id)).toBe('-11')
+    expect(await saldoDeDias(empleado.id, '2026-04-30')).toBe('-11')
   })
 
   it('28. rechaza períodos superpuestos', async () => {

@@ -74,7 +74,6 @@ enum Libro {
 }
 
 enum TipoLicenciaMovimiento {
-  GENERACION_ANUAL
   GOCE
   AJUSTE
 }
@@ -122,6 +121,10 @@ model Empleado {
   fechaEgreso    DateTime? @map("fecha_egreso") @db.Date
   /// false = no aparece en /empleados, sí en /empleados/todos (§8.3, §8.7)
   visible        Boolean   @default(true)
+  /// §4.2, §7.11: si las horas extras sin BPS entran en el jornal de licencia y en el salario vacacional
+  licenciaIncluyeHorasExtrasSinBps Boolean @default(false) @map("licencia_incluye_horas_extras_sin_bps")
+  /// §7.11, §7.13: si la empleada que no aporta cobra igual salario vacacional, en la tabla informal
+  sinAportesGeneraSalarioVacacional Boolean @default(false) @map("sin_aportes_genera_salario_vacacional")
 
   creadoEn      DateTime @default(now()) @map("creado_en") @db.DateTime(3)
   creadoPor     String?  @map("creado_por") @db.Char(36)
@@ -585,8 +588,6 @@ model LicenciaMovimiento {
   haber           Decimal                @default(0) @db.Decimal(6, 2)
   concepto        String                 @db.VarChar(255)
   licenciaId      String?                @map("licencia_id") @db.Char(36)
-  /// Años de antigüedad cumplidos, solo en los de tipo GENERACION_ANUAL.
-  anioAniversario Int?                   @map("anio_aniversario")
 
   creadoEn      DateTime @default(now()) @map("creado_en") @db.DateTime(3)
   creadoPor     String?  @map("creado_por") @db.Char(36)
@@ -596,9 +597,6 @@ model LicenciaMovimiento {
   empleado Empleado  @relation(fields: [empleadoId], references: [id], onDelete: Cascade)
   licencia Licencia? @relation(fields: [licenciaId], references: [id])
 
-  /// §4.15.1: único parcial "donde tipo = 'GENERACION_ANUAL'". anioAniversario es NULL en el
-  /// resto de los tipos y MySQL no compara NULL entre sí, así que el índice ya es parcial.
-  @@unique([empleadoId, anioAniversario], name: "generacion_anual_unica")
   @@index([empleadoId, fecha])
   @@map("licencia_movimientos")
 }

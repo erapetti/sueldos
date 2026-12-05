@@ -187,6 +187,12 @@ export async function actualizarEmpleado(empleadoId: string, entrada: unknown) {
         celular: limpiar(datos.celular),
         direccion: limpiar(datos.direccion),
         cedula: limpiar(datos.cedula),
+        ...(datos.licenciaIncluyeHorasExtrasSinBps === undefined
+          ? {}
+          : { licenciaIncluyeHorasExtrasSinBps: datos.licenciaIncluyeHorasExtrasSinBps }),
+        ...(datos.sinAportesGeneraSalarioVacacional === undefined
+          ? {}
+          : { sinAportesGeneraSalarioVacacional: datos.sinAportesGeneraSalarioVacacional }),
         modificadoPor: usuario.id,
       },
     })

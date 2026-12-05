@@ -196,17 +196,24 @@ export async function saldoDeCuenta(empleadoId: string): Promise<string> {
     .toFixed(2)
 }
 
-export async function saldoDeDias(empleadoId: string): Promise<string> {
-  const movimientos = await prisma.licenciaMovimiento.findMany({
-    where: { empleadoId },
-    select: { debe: true, haber: true },
+/**
+ * §4.15.1 — saldo de días al `fechaISO`: los días generados (calculados, §4.15.4) más los asientos
+ * guardados. Nada de esto se lee de la base salvo los asientos: la generación no se guarda.
+ */
+export async function saldoDeDias(empleadoId: string, fechaISO: string): Promise<string> {
+  const [{ cargarAsientos }, { saldoDeDiasA }, { parseFechaISO }] = await Promise.all([
+    import('@/lib/liquidacion/licencia'),
+    import('@/lib/calculo/licencias'),
+    import('@/lib/format/dates'),
+  ])
+  const empleado = await prisma.empleado.findUniqueOrThrow({
+    where: { id: empleadoId },
+    select: { fechaIngreso: true, fechaEgreso: true },
   })
-  const { default: Decimal } = await import('decimal.js')
-  return movimientos
-    .reduce(
-      (acc: InstanceType<typeof Decimal>, m) =>
-        acc.plus(m.haber.toString()).minus(m.debe.toString()),
-      new Decimal(0),
-    )
-    .toString()
+  return saldoDeDiasA({
+    fechaIngreso: empleado.fechaIngreso,
+    fechaEgreso: empleado.fechaEgreso,
+    fecha: parseFechaISO(fechaISO),
+    asientos: await cargarAsientos(empleadoId),
+  }).toString()
 }

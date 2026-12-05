@@ -35,7 +35,7 @@ En desarrollo, dejar `PROXY_SHARED_SECRET` **sin definir** en `.env` para poder 
 sin oauth2-proxy delante, y usar `DEV_IMPERSONATE_USER` para simular identidad (§3.2).
 
 ```bash
-npm test          # 182 tests: motor de cálculo, licencia, estado derivado, validación
+npm test          # tests: motor de cálculo, licencia, estado derivado, validación
 npm run lint
 npm run typecheck # la aplicación y los tests; `tsc --noEmit` solo mira la aplicación
 npm audit         # tiene que dar 0 vulnerabilidades
@@ -872,9 +872,10 @@ Otros pendientes que no bloquean pantallas:
 - **Liquidación final por egreso** (§13.1) — la liquidación del mes de egreso se prorratea
   correctamente y muestra el aviso *«Liquidación final: falta calcular despido y licencia no
   gozada»*.
-- **Descuentos sobre el salario vacacional** (§13.2) — hoy se liquida por el monto bruto.
-- **Otros eventos que generan días de licencia** (§13.5) — el modelo ya contempla el tipo
-  `AJUSTE`.
+- **Pantalla del ajuste manual del saldo de licencia** (§13.5) — el modelo ya contempla el tipo
+  `AJUSTE`, que es como se carga el saldo inicial de cada empleado.
+- **Liquidación de egreso** — las funciones de cálculo de licencia que necesita ya están y son
+  reutilizables (`lib/calculo/licenciaTramos.ts`, `licenciaValor.ts`, `lib/liquidacion/licencia.ts`).
 
 ## Modificaciones a shadcn/ui
 
@@ -959,7 +960,7 @@ Los puntos son:
 | Valor hora calculado | `valorHoraCalculado`, en `lib/calculo/liquidacion.ts` |
 | Valor hora «en negro» del aumento masivo | `actions/aumento.ts` |
 | Las 8 líneas de la liquidación | `lib/calculo/liquidacion.ts` |
-| Salario vacacional | `lib/calculo/licencias.ts` |
+| Salario vacacional y horas extras de licencia | `lib/calculo/licenciaValor.ts` |
 | Cuotas de un préstamo | `repartirEnCuotas`, en `lib/calculo/cuentaCorriente.ts` |
 
 El valor del boleto se carga en pesos enteros, así que la línea de boletos sale entera sola.
