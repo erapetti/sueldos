@@ -11,6 +11,8 @@ export type DatoFaltante = {
     | 'COBRA_BOLETOS'
     | 'VALOR_HORA_NEGRO'
     | 'VALOR_BOLETO'
+    /** §7.7 — un mes del semestre del aguinaldo sin liquidación mensual confirmada. */
+    | 'LIQUIDACION_MENSUAL'
   mensaje: string
   /** Ruta relativa a la ficha del empleado donde se carga el dato. */
   destino: string

@@ -42,6 +42,7 @@ function destino(
   estado: EstadoEmpleado,
   empleadoId: string,
   periodo: string | null,
+  tipo: 'MENSUAL' | 'AGUINALDO' | null,
 ): string | null {
   const base = `/empleados/${empleadoId}`
   switch (estado) {
@@ -53,7 +54,10 @@ function destino(
     */
     case 'FALTA_LIQUIDACION':
     case 'FALTA_PAGAR':
-      return `${base}/liquidacion${periodo ? `?periodo=${periodo}` : ''}`
+      // §7.7 — si lo que falta es un aguinaldo, el enlace abre ese período y no el mensual del mes.
+      return `${base}/liquidacion${
+        periodo ? `?periodo=${periodo}${tipo === 'AGUINALDO' ? '&tipo=aguinaldo' : ''}` : ''
+      }`
     // La baja se pone y se saca desde la fecha de egreso, en los datos generales.
     case 'BAJA':
       return `${base}?seccion=datos`
@@ -66,14 +70,17 @@ export function ChipEstado({
   estado,
   empleadoId,
   periodo,
+  tipo,
 }: {
   estado: EstadoEmpleado
   /** Sin él el chip no se puede enlazar y queda informativo. */
   empleadoId?: string
   /** `AAAA-MM` del mes que el estado reclama, cuando reclama alguno. */
   periodo?: string | null
+  /** De qué tipo es ese período; sin él es el mensual. */
+  tipo?: 'MENSUAL' | 'AGUINALDO' | null
 }) {
-  const href = empleadoId ? destino(estado, empleadoId, periodo ?? null) : null
+  const href = empleadoId ? destino(estado, empleadoId, periodo ?? null, tipo ?? null) : null
   const clases = cn('font-medium', CLASES[estado])
 
   if (!href) {

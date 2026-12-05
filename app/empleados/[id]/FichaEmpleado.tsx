@@ -84,6 +84,7 @@ export type FichaProps = {
     cedula: string | null
     licenciaIncluyeHorasExtrasSinBps: boolean
     sinAportesGeneraSalarioVacacional: boolean
+    sinAportesGeneraAguinaldo: boolean
     activo: boolean
     visible: boolean
   }

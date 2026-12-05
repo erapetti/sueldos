@@ -193,6 +193,9 @@ export async function actualizarEmpleado(empleadoId: string, entrada: unknown) {
         ...(datos.sinAportesGeneraSalarioVacacional === undefined
           ? {}
           : { sinAportesGeneraSalarioVacacional: datos.sinAportesGeneraSalarioVacacional }),
+        ...(datos.sinAportesGeneraAguinaldo === undefined
+          ? {}
+          : { sinAportesGeneraAguinaldo: datos.sinAportesGeneraAguinaldo }),
         modificadoPor: usuario.id,
       },
     })

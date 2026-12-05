@@ -20,6 +20,7 @@ import { confirmarLiquidacionMensual } from '@/actions/liquidaciones'
 import { registrarPagoBancario } from '@/actions/prestamos'
 import { guardarHorasExtras } from '@/actions/novedades'
 import { aISO, aPeriodoISO, fecha, hoy, primerDiaDelMes, sumarMeses } from '@/lib/format/dates'
+import { ultimoAguinaldoVencido } from '@/lib/calculo/estado'
 
 let dueno: UsuarioDePrueba
 let otro: UsuarioDePrueba
@@ -37,21 +38,59 @@ beforeEach(async () => {
   actuarComo(dueno)
 })
 
+/**
+ * §7.7 — un empleado cuyo último aguinaldo vencido ya está confirmado, en cero. Estos casos
+ * hablan de las mensuales y del pago, y el aguinaldo —que depende de qué día del año se corra el
+ * test— los haría pasar a «Falta liquidación» sin que tengan nada que ver.
+ */
+async function empleadoAlDia(opciones: Parameters<typeof crearEmpleadoDePrueba>[0]) {
+  const empleado = await crearEmpleadoDePrueba(opciones)
+  await confirmarAguinaldoEnCero(empleado.id)
+  return empleado
+}
+
+async function confirmarAguinaldoEnCero(empleadoId: string) {
+  await prisma.liquidacion.create({
+    data: {
+      empleadoId,
+      periodo: ultimoAguinaldoVencido(hoy()),
+      tipo: 'AGUINALDO',
+      secuencia: 1,
+      estado: 'CONFIRMADA',
+      ukVigente: 1,
+      totalRecalculado: '0',
+      totalYaLiquidado: '0',
+      totalAPagar: '0',
+      totalRecalculadoFormal: '0',
+      totalRecalculadoInformal: '0',
+      totalAPagarFormal: '0',
+      totalAPagarInformal: '0',
+      snapshot: {},
+      confirmadaEn: new Date(),
+    },
+  })
+}
+
 /** Liquida un período y, si se pide, registra el pago que lo cancela. */
-async function liquidarYPagar(empleadoId: string, periodo: string, pagar: boolean) {
+async function liquidarYPagar(
+  empleadoId: string,
+  periodo: string,
+  pagar: boolean,
+  libro: 'FORMAL' | 'INFORMAL' = 'FORMAL',
+) {
   const resultado = await confirmarLiquidacionMensual({ empleadoId, periodo })
   expect(resultado.ok).toBe(true)
 
   if (!pagar) return
   const liquidacion = await prisma.liquidacion.findFirstOrThrow({
-    where: { empleadoId, estado: 'CONFIRMADA' },
+    where: { empleadoId, tipo: 'MENSUAL', estado: 'CONFIRMADA' },
     orderBy: { creadoEn: 'desc' },
   })
   await registrarPagoBancario({
     empleadoId,
     fecha: '2026-01-05',
     monto: liquidacion.totalAPagar.toString(),
-    libro: 'FORMAL',
+    libro,
     concepto: 'Pago',
     liquidacionId: liquidacion.id,
   })
@@ -64,18 +103,18 @@ async function estadoDe(empleadoId: string): Promise<string> {
 
 describe('estado derivado en la consulta única (§4.2.3, §11)', () => {
   it('37. mes anterior liquidado sin pago registrado da Falta pagar', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    const empleado = await empleadoAlDia({ duenoId: dueno.id })
     await liquidarYPagar(empleado.id, mesAnterior(), false)
     expect(await estadoDe(empleado.id)).toBe('FALTA_PAGAR')
   })
 
   it('36. mes anterior sin liquidar da Falta liquidación', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    const empleado = await empleadoAlDia({ duenoId: dueno.id })
     expect(await estadoDe(empleado.id)).toBe('FALTA_LIQUIDACION')
   })
 
   it('34. mes anterior liquidado y pagado da Activo', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    const empleado = await empleadoAlDia({ duenoId: dueno.id })
     await liquidarYPagar(empleado.id, mesAnterior(), true)
 
     // Antes del día 23 no se exige el mes en curso; a partir del 23 sí.
@@ -84,14 +123,14 @@ describe('estado derivado en la consulta única (§4.2.3, §11)', () => {
   })
 
   it('35. con el mes en curso también liquidado y pagado siempre da Activo', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    const empleado = await empleadoAlDia({ duenoId: dueno.id })
     await liquidarYPagar(empleado.id, mesAnterior(), true)
     await liquidarYPagar(empleado.id, mesActual(), true)
     expect(await estadoDe(empleado.id)).toBe('ACTIVO')
   })
 
   it('40. un empleado que ingresó este mes no debe la liquidación del mes anterior', async () => {
-    const empleado = await crearEmpleadoDePrueba({
+    const empleado = await empleadoAlDia({
       duenoId: dueno.id,
       fechaIngreso: primerDiaDelMes(hoy()),
     })
@@ -100,7 +139,7 @@ describe('estado derivado en la consulta única (§4.2.3, §11)', () => {
   })
 
   it('38. dado de baja con la liquidación final impaga da Falta pagar, no Baja', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    const empleado = await empleadoAlDia({ duenoId: dueno.id })
     await liquidarYPagar(empleado.id, mesAnterior(), false)
     await prisma.empleado.update({
       where: { id: empleado.id },
@@ -110,7 +149,7 @@ describe('estado derivado en la consulta única (§4.2.3, §11)', () => {
   })
 
   it('39. dado de baja con todo liquidado y pagado da Baja', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    const empleado = await empleadoAlDia({ duenoId: dueno.id })
     await liquidarYPagar(empleado.id, mesAnterior(), true)
     await prisma.empleado.update({
       where: { id: empleado.id },
@@ -120,7 +159,7 @@ describe('estado derivado en la consulta única (§4.2.3, §11)', () => {
   })
 
   it('§4.9 pagado solo el libro formal sigue dando Falta pagar', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    const empleado = await empleadoAlDia({ duenoId: dueno.id })
 
     // Unas horas extras sin BPS le abren la tabla informal, que queda sin cobrar.
     const extras = await guardarHorasExtras({
@@ -140,7 +179,7 @@ describe('estado derivado en la consulta única (§4.2.3, §11)', () => {
     expect(resultado.ok).toBe(true)
 
     const liquidacion = await prisma.liquidacion.findFirstOrThrow({
-      where: { empleadoId: empleado.id, estado: 'CONFIRMADA' },
+      where: { empleadoId: empleado.id, tipo: 'MENSUAL', estado: 'CONFIRMADA' },
     })
     expect(Number(liquidacion.totalAPagarInformal)).toBeGreaterThan(0)
 
@@ -160,7 +199,7 @@ describe('estado derivado en la consulta única (§4.2.3, §11)', () => {
   })
 
   it('41. dado de baja hace meses: no se le exigen liquidaciones posteriores al egreso', async () => {
-    const empleado = await crearEmpleadoDePrueba({
+    const empleado = await empleadoAlDia({
       duenoId: dueno.id,
       fechaIngreso: fecha(2024, 1, 1),
     })
@@ -176,8 +215,8 @@ describe('estado derivado en la consulta única (§4.2.3, §11)', () => {
 
 describe('45. visibilidad en los dos listados (§8.3, §8.7)', () => {
   it('un empleado oculto no aparece en /empleados y sí en /empleados/todos', async () => {
-    await crearEmpleadoDePrueba({ duenoId: dueno.id, alias: 'Visible' })
-    const oculto = await crearEmpleadoDePrueba({ duenoId: dueno.id, alias: 'Oculto' })
+    await empleadoAlDia({ duenoId: dueno.id, alias: 'Visible' })
+    const oculto = await empleadoAlDia({ duenoId: dueno.id, alias: 'Oculto' })
     await prisma.empleado.update({
       where: { id: oculto.id },
       data: { visible: false, activo: false, fechaEgreso: fecha(2026, 1, 31) },
@@ -191,7 +230,7 @@ describe('45. visibilidad en los dos listados (§8.3, §8.7)', () => {
   })
 
   it('lo mismo para quien lo tiene compartido', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id, alias: 'Compartido' })
+    const empleado = await empleadoAlDia({ duenoId: dueno.id, alias: 'Compartido' })
     await prisma.empleadoPermiso.create({
       data: { empleadoId: empleado.id, usuarioId: otro.id, permiso: 'VER' },
     })
@@ -210,8 +249,8 @@ describe('45. visibilidad en los dos listados (§8.3, §8.7)', () => {
 
 describe('42. alcance del administrador (§8.7)', () => {
   it('no ve empleados ajenos en /empleados y sí en /empleados/todos', async () => {
-    const ajeno = await crearEmpleadoDePrueba({ duenoId: dueno.id, alias: 'Ajeno' })
-    const propio = await crearEmpleadoDePrueba({ duenoId: admin.id, alias: 'Propio' })
+    const ajeno = await empleadoAlDia({ duenoId: dueno.id, alias: 'Ajeno' })
+    const propio = await empleadoAlDia({ duenoId: admin.id, alias: 'Propio' })
 
     const listado = await listarEmpleadosVisibles(admin.id)
     expect(listado.map((f) => f.alias)).toEqual(['Propio'])
@@ -225,14 +264,14 @@ describe('42. alcance del administrador (§8.7)', () => {
   })
 
   it('un usuario común no ve los empleados ajenos ni en /empleados/todos', async () => {
-    await crearEmpleadoDePrueba({ duenoId: dueno.id, alias: 'Ajeno' })
+    await empleadoAlDia({ duenoId: dueno.id, alias: 'Ajeno' })
     expect(await listarTodosLosEmpleados(otro.id, false)).toHaveLength(0)
   })
 })
 
 describe('el listado trae el dueño y con quiénes está compartido (§8.7)', () => {
   it('sin una consulta por fila', async () => {
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id, alias: 'Ana' })
+    const empleado = await empleadoAlDia({ duenoId: dueno.id, alias: 'Ana' })
     await prisma.empleadoPermiso.createMany({
       data: [
         { empleadoId: empleado.id, usuarioId: otro.id, permiso: 'VER' },
@@ -249,7 +288,7 @@ describe('el listado trae el dueño y con quiénes está compartido (§8.7)', ()
 describe('46. el listado completo se resuelve en una sola consulta (§11)', () => {
   it('sin importar cuántos empleados haya', async () => {
     for (let i = 0; i < 6; i += 1) {
-      const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id, alias: `Emp${i}` })
+      const empleado = await empleadoAlDia({ duenoId: dueno.id, alias: `Emp${i}` })
       await liquidarYPagar(empleado.id, mesAnterior(), i % 2 === 0)
     }
 
@@ -265,7 +304,7 @@ describe('46. el listado completo se resuelve en una sola consulta (§11)', () =
 
   it('también el de "Todos los empleados"', async () => {
     for (let i = 0; i < 4; i += 1) {
-      await crearEmpleadoDePrueba({ duenoId: dueno.id, alias: `Emp${i}` })
+      await empleadoAlDia({ duenoId: dueno.id, alias: `Emp${i}` })
     }
 
     const espia = vi.spyOn(prisma, '$queryRaw')
@@ -276,5 +315,37 @@ describe('46. el listado completo se resuelve en una sola consulta (§11)', () =
     } finally {
       espia.mockRestore()
     }
+  })
+})
+
+describe('estado: aguinaldo sin confirmar (§7.7)', () => {
+  it('un aguinaldo vencido sin confirmar da Falta liquidación y el enlace abre el aguinaldo', async () => {
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    // Las mensuales al día, para que el único motivo sea el aguinaldo.
+    await liquidarYPagar(empleado.id, mesAnterior(), true)
+    await liquidarYPagar(empleado.id, mesActual(), true)
+
+    const filas = await listarTodosLosEmpleados(dueno.id, false)
+    const fila = filas.find((x) => x.id === empleado.id)!
+    expect(fila.estado).toBe('FALTA_LIQUIDACION')
+    expect(fila.tipoDelEstado).toBe('AGUINALDO')
+    expect(fila.periodoDelEstado).toBe(aPeriodoISO(ultimoAguinaldoVencido(hoy())))
+
+    await confirmarAguinaldoEnCero(empleado.id)
+    expect(await estadoDe(empleado.id)).toBe('ACTIVO')
+  })
+
+  it('sin aportes y con el campo apagado no hay aguinaldo que reclamar', async () => {
+    // Sin aportes todo es informal: los pagos van a ese libro.
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id, aportaBps: false })
+    await liquidarYPagar(empleado.id, mesAnterior(), true, 'INFORMAL')
+    await liquidarYPagar(empleado.id, mesActual(), true, 'INFORMAL')
+    expect(await estadoDe(empleado.id)).toBe('ACTIVO')
+
+    await prisma.empleado.update({
+      where: { id: empleado.id },
+      data: { sinAportesGeneraAguinaldo: true },
+    })
+    expect(await estadoDe(empleado.id)).toBe('FALTA_LIQUIDACION')
   })
 })

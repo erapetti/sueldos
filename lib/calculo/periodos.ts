@@ -107,8 +107,9 @@ export function periodoValido({ periodo, tipo }: PeriodoLiquidable): boolean {
  * Con dos números distintos quedaba una ventana en la que la aplicación reclamaba algo que
  * ella misma no dejaba hacer.
  */
-export function primerDiaConfirmable(periodo: Date): Date {
-  return fecha(anio(periodo), mes(periodo), DIA_UMBRAL_LIQUIDACION)
+export function primerDiaConfirmable(periodo: Date, tipo: TipoPeriodo = 'MENSUAL'): Date {
+  // §7.7 — el aguinaldo se confirma desde el día 1 del mes del aguinaldo.
+  return fecha(anio(periodo), mes(periodo), tipo === 'AGUINALDO' ? 1 : DIA_UMBRAL_LIQUIDACION)
 }
 
 /**
@@ -119,8 +120,12 @@ export function primerDiaConfirmable(periodo: Date): Date {
  * **Divergencia con el §4.2.3**, que dice que el umbral «no restringe la operación». Ver
  * `IMPLEMENTATION_HINTS.md`.
  */
-export function sePuedeConfirmar(periodo: Date, referencia: Date = hoy()): boolean {
-  return referencia.getTime() >= primerDiaConfirmable(periodo).getTime()
+export function sePuedeConfirmar(
+  periodo: Date,
+  referencia: Date = hoy(),
+  tipo: TipoPeriodo = 'MENSUAL',
+): boolean {
+  return referencia.getTime() >= primerDiaConfirmable(periodo, tipo).getTime()
 }
 
 /**

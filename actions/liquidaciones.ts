@@ -2,6 +2,9 @@
 
 /**
  * §7.6 y §7.6.1 — confirmar, anular y recalcular liquidaciones.
+ *
+ * `confirmarLiquidacionMensual` confirma también el ½ aguinaldo (§7.7), que es un período más de
+ * la secuencia: lo que cambia entre tipos es qué se calcula (`preparar`), no cómo se confirma.
  */
 import { revalidatePath } from 'next/cache'
 import Decimal from 'decimal.js'
@@ -11,11 +14,39 @@ import { exigirEdicion } from '@/lib/auth/guards'
 import { ErrorNegocio, ejecutar, exito, validar } from '@/lib/acciones/resultado'
 import { anularLiquidacion as esquemaAnular, confirmarLiquidacion } from '@/lib/validacion/esquemas'
 import { calcularPeriodo } from '@/lib/liquidacion/datos'
+import { calcularAguinaldoDelPeriodo } from '@/lib/liquidacion/aguinaldo'
+import type { LiquidacionPrevia } from '@/lib/liquidacion/previas'
 import { crearAsientosDeLiquidacion, crearLiquidacionConfirmada } from '@/lib/liquidacion/persistir'
 import { asientosDeLiquidacion, conceptoDeAsiento } from '@/lib/calculo/cuentaCorriente'
-import type { Libro, ResultadoLiquidacion } from '@/lib/calculo/tipos'
+import type { Libro, LineaLiquidacion, ResultadoLiquidacion } from '@/lib/calculo/tipos'
+import type { TotalesDeCierre } from '@/lib/calculo/cierre'
+import type { ResultadoAguinaldo } from '@/lib/calculo/aguinaldo'
 import { formatearPeriodo, hoy, parsePeriodo, primerDiaDelMes } from '@/lib/format/dates'
-import { admiteLiquidacionNueva } from '@/lib/calculo/periodos'
+import { admiteLiquidacionNueva, periodoValido } from '@/lib/calculo/periodos'
+
+const lineasDeSnapshot = (lineas: readonly LineaLiquidacion[]) =>
+  lineas.map((l) => ({
+    orden: l.orden,
+    tabla: l.tabla,
+    codigo: l.codigo,
+    descripcion: l.descripcion,
+    cantidad: l.cantidad?.toString() ?? null,
+    valorUnitario: l.valorUnitario?.toString() ?? null,
+    importe: l.importe.toFixed(2),
+    signo: l.signo,
+  }))
+
+const totalesDeSnapshot = (r: TotalesDeCierre) => ({
+  totalRecalculadoFormal: r.totalRecalculadoFormal.toFixed(2),
+  totalRecalculadoInformal: r.totalRecalculadoInformal.toFixed(2),
+  totalRecalculado: r.totalRecalculado.toFixed(2),
+  totalYaLiquidadoFormal: r.totalYaLiquidadoFormal.toFixed(2),
+  totalYaLiquidadoInformal: r.totalYaLiquidadoInformal.toFixed(2),
+  totalYaLiquidado: r.totalYaLiquidado.toFixed(2),
+  totalAPagarFormal: r.totalAPagarFormal.toFixed(2),
+  totalAPagarInformal: r.totalAPagarInformal.toFixed(2),
+  totalAPagar: r.totalAPagar.toFixed(2),
+})
 
 /** Snapshot completo del cálculo, para que reimprimir la liquidación dé lo mismo (§4.14). */
 function armarSnapshot(resultado: ResultadoLiquidacion, entrada: unknown) {
@@ -32,27 +63,102 @@ function armarSnapshot(resultado: ResultadoLiquidacion, entrada: unknown) {
       totalDescuentosBps: resultado.totalDescuentosBps.toFixed(2),
       subtotal: resultado.subtotal.toFixed(2),
       boletos: resultado.boletos,
-      totalRecalculadoFormal: resultado.totalRecalculadoFormal.toFixed(2),
-      totalRecalculadoInformal: resultado.totalRecalculadoInformal.toFixed(2),
-      totalRecalculado: resultado.totalRecalculado.toFixed(2),
-      totalYaLiquidadoFormal: resultado.totalYaLiquidadoFormal.toFixed(2),
-      totalYaLiquidadoInformal: resultado.totalYaLiquidadoInformal.toFixed(2),
-      totalYaLiquidado: resultado.totalYaLiquidado.toFixed(2),
-      totalAPagarFormal: resultado.totalAPagarFormal.toFixed(2),
-      totalAPagarInformal: resultado.totalAPagarInformal.toFixed(2),
-      totalAPagar: resultado.totalAPagar.toFixed(2),
+      ...totalesDeSnapshot(resultado),
       avisos: resultado.avisos,
-      lineas: resultado.lineas.map((l) => ({
-        orden: l.orden,
-        tabla: l.tabla,
-        codigo: l.codigo,
-        descripcion: l.descripcion,
-        cantidad: l.cantidad?.toString() ?? null,
-        valorUnitario: l.valorUnitario?.toString() ?? null,
-        importe: l.importe.toFixed(2),
-        signo: l.signo,
-      })),
+      lineas: lineasDeSnapshot(resultado.lineas),
     },
+  }
+}
+
+/**
+ * §7.7 — snapshot del aguinaldo. Lleva los meses con lo que aportó cada uno y el valor de
+ * `sin_aportes_genera_aguinaldo` con que se calculó, para que reimprimirlo dé lo mismo aunque
+ * después se apague el campo (caso 81).
+ */
+function armarSnapshotAguinaldo(
+  resultado: ResultadoAguinaldo,
+  entrada: unknown,
+  sinAportesGeneraAguinaldo: boolean,
+) {
+  return {
+    version: 1,
+    tipo: 'AGUINALDO',
+    calculadoEn: new Date().toISOString(),
+    sinAportesGeneraAguinaldo,
+    entrada: JSON.parse(JSON.stringify(entrada)),
+    resultado: {
+      materiaGravada: resultado.materiaGravada.toFixed(2),
+      totalDescuentosBps: resultado.totalDescuentosBps.toFixed(2),
+      aguinaldoFormal: resultado.aguinaldoFormal.toFixed(2),
+      aguinaldoInformal: resultado.aguinaldoInformal.toFixed(2),
+      prima: resultado.prima.toFixed(2),
+      mesesConVinculo: resultado.mesesConVinculo,
+      mesesConAsistenciaPerfecta: resultado.mesesConAsistenciaPerfecta,
+      ...totalesDeSnapshot(resultado),
+      avisos: resultado.avisos,
+      lineas: lineasDeSnapshot(resultado.lineas),
+    },
+  }
+}
+
+/**
+ * Lo que la confirmación necesita saber de cada tipo de liquidación: qué se calculó, cómo se
+ * guarda y qué asientos lleva. Todo lo demás —las reglas de §7.6.1, la transacción, los
+ * asientos— es igual para la mensual y el aguinaldo.
+ */
+type Preparada = {
+  proximaSecuencia: number
+  liquidacionesPrevias: LiquidacionPrevia[]
+  lineas: LineaLiquidacion[]
+  totales: TotalesDeCierre
+  snapshot: Parameters<typeof crearLiquidacionConfirmada>[1]['snapshot']
+  cuotasPendientesIds: string[]
+  cuotasAplicadasAhora: (libro: Libro) => Decimal
+  /** «Sueldo» o «Aguinaldo»: cómo se llama el asiento principal. */
+  rotulo: string
+}
+
+const nombreDelPeriodo = (tipo: 'MENSUAL' | 'AGUINALDO', periodo: Date) =>
+  tipo === 'AGUINALDO' ? `½ aguinaldo de ${formatearPeriodo(periodo)}` : formatearPeriodo(periodo)
+
+/** Calcula el período y lo deja en la forma común que confirma `confirmarLiquidacionMensual`. */
+async function preparar(
+  tipo: 'MENSUAL' | 'AGUINALDO',
+  empleadoId: string,
+  periodo: Date,
+): Promise<Preparada> {
+  if (tipo === 'AGUINALDO') {
+    const { contexto, resultado } = await calcularAguinaldoDelPeriodo(empleadoId, periodo)
+    // Un semestre sin nada que genere aguinaldo (§7.7, caso 80) no tiene qué confirmar.
+    if (resultado.lineas.length === 0) {
+      throw new ErrorNegocio(resultado.avisos[0] ?? 'No hay aguinaldo para liquidar.')
+    }
+    return {
+      proximaSecuencia: contexto.proximaSecuencia,
+      liquidacionesPrevias: contexto.liquidacionesPrevias,
+      lineas: resultado.lineas,
+      totales: resultado,
+      snapshot: armarSnapshotAguinaldo(resultado, contexto.entrada, contexto.sinAportesGeneraAguinaldo),
+      // El aguinaldo no lleva cuotas del plan de pagos (§7.7).
+      cuotasPendientesIds: [],
+      cuotasAplicadasAhora: () => new Decimal(0),
+      rotulo: 'Aguinaldo',
+    }
+  }
+
+  const { contexto, resultado } = await calcularPeriodo(empleadoId, periodo)
+  return {
+    proximaSecuencia: contexto.proximaSecuencia,
+    liquidacionesPrevias: contexto.liquidacionesPrevias,
+    lineas: resultado.lineas,
+    totales: resultado,
+    snapshot: armarSnapshot(resultado, contexto.entrada),
+    cuotasPendientesIds: contexto.cuotasPendientesIds,
+    cuotasAplicadasAhora: (libro) =>
+      contexto.entrada.cuotasPlan
+        .filter((c) => !c.yaAplicada && c.libro === libro)
+        .reduce((acc, c) => acc.plus(c.monto), new Decimal(0)),
+    rotulo: 'Sueldo',
   }
 }
 
@@ -79,7 +185,13 @@ export async function confirmarLiquidacionMensual(entrada: unknown) {
       throw new ErrorNegocio('No se puede liquidar un período futuro.')
     }
 
-    const { contexto, resultado } = await calcularPeriodo(empleado.id, periodo)
+    if (datos.tipo === 'AGUINALDO' && !periodoValido({ periodo, tipo: 'AGUINALDO' })) {
+      throw new ErrorNegocio('El aguinaldo se liquida en junio y en diciembre.')
+    }
+
+    const preparada = await preparar(datos.tipo, empleado.id, periodo)
+    const { totales: resultado } = preparada
+    const contexto = preparada
 
     const previasConfirmadas = contexto.liquidacionesPrevias.filter((l) => l.confirmadaEn !== null)
     // La última **vigente** del período: las anuladas no cuentan, no llegan hasta acá.
@@ -105,33 +217,31 @@ export async function confirmarLiquidacionMensual(entrada: unknown) {
     }
 
     // §4.9 — los asientos salen de una sola función, sea la liquidación o la complementaria.
-    const cuotasAplicadasAhora = (libro: Libro) =>
-      contexto.entrada.cuotasPlan
-        .filter((c) => !c.yaAplicada && c.libro === libro)
-        .reduce((acc, c) => acc.plus(c.monto), new Decimal(0))
-
     const asientos = asientosDeLiquidacion(
       { formal: resultado.totalAPagarFormal, informal: resultado.totalAPagarInformal },
-      { formal: cuotasAplicadasAhora('FORMAL'), informal: cuotasAplicadasAhora('INFORMAL') },
+      {
+        formal: preparada.cuotasAplicadasAhora('FORMAL'),
+        informal: preparada.cuotasAplicadasAhora('INFORMAL'),
+      },
     )
 
     const liquidacion = await prisma.$transaction(async (tx) => {
       const creada = await crearLiquidacionConfirmada(tx, {
         empleadoId: empleado.id,
         periodo,
-        tipo: 'MENSUAL',
+        tipo: datos.tipo,
         secuencia: contexto.proximaSecuencia,
         usuarioId: usuario.id,
         totales: resultado,
-        snapshot: armarSnapshot(resultado, contexto.entrada),
-        lineas: resultado.lineas,
+        snapshot: preparada.snapshot,
+        lineas: preparada.lineas,
       })
 
       // §7.6.1 — solo se marcan las que estaban PENDIENTE; las ya aplicadas no se tocan.
       // Se guarda qué liquidación las aplicó, para poder revertir exactamente esas al anular.
-      if (contexto.cuotasPendientesIds.length > 0) {
+      if (preparada.cuotasPendientesIds.length > 0) {
         await tx.planPago.updateMany({
-          where: { id: { in: contexto.cuotasPendientesIds } },
+          where: { id: { in: preparada.cuotasPendientesIds } },
           data: {
             estado: 'APLICADA',
             liquidacionAplicadaId: creada.id,
@@ -151,6 +261,7 @@ export async function confirmarLiquidacionMensual(entrada: unknown) {
             asiento.tipo,
             formatearPeriodo(periodo),
             esComplementaria ? contexto.proximaSecuencia : null,
+            preparada.rotulo,
           ),
         })),
       })
@@ -163,6 +274,7 @@ export async function confirmarLiquidacionMensual(entrada: unknown) {
           accion: esComplementaria ? 'CONFIRMAR_COMPLEMENTARIA' : 'CONFIRMAR_LIQUIDACION',
           datosDespues: {
             periodo: formatearPeriodo(periodo),
+            tipo: datos.tipo,
             secuencia: contexto.proximaSecuencia,
             totalAPagar: resultado.totalAPagar.toFixed(2),
           },
@@ -180,8 +292,8 @@ export async function confirmarLiquidacionMensual(entrada: unknown) {
     return exito(
       { id: liquidacion.id, secuencia: liquidacion.secuencia },
       esComplementaria
-        ? `Complementaria #${liquidacion.secuencia} de ${formatearPeriodo(periodo)} confirmada.`
-        : `Liquidación de ${formatearPeriodo(periodo)} confirmada.`,
+        ? `Complementaria #${liquidacion.secuencia} de ${nombreDelPeriodo(datos.tipo, periodo)} confirmada.`
+        : `Liquidación de ${nombreDelPeriodo(datos.tipo, periodo)} confirmada.`,
     )
   })
 }

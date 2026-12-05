@@ -41,6 +41,7 @@ export function FormularioDatos({
     cedula: string | null
     licenciaIncluyeHorasExtrasSinBps: boolean
     sinAportesGeneraSalarioVacacional: boolean
+    sinAportesGeneraAguinaldo: boolean
     activo: boolean
   }
   soloLectura: boolean
@@ -61,6 +62,7 @@ export function FormularioDatos({
     cedula: valores.cedula ?? '',
     licenciaIncluyeHorasExtrasSinBps: valores.licenciaIncluyeHorasExtrasSinBps,
     sinAportesGeneraSalarioVacacional: valores.sinAportesGeneraSalarioVacacional,
+    sinAportesGeneraAguinaldo: valores.sinAportesGeneraAguinaldo,
   })
 
   const [dialogoBaja, setDialogoBaja] = useState(false)
@@ -194,6 +196,24 @@ export function FormularioDatos({
             id="sin-aportes-vacacional"
             checked={datos.sinAportesGeneraSalarioVacacional}
             onCheckedChange={(v) => cambiar('sinAportesGeneraSalarioVacacional', v)}
+            disabled={deshabilitado}
+          />
+        </div>
+
+        {/* §4.2, §7.7 — a elección por empleado: el trabajo pagado sin aportes también genera aguinaldo, en la tabla informal. */}
+        <div className="flex items-start justify-between gap-3 rounded-md border p-3 sm:col-span-2">
+          <div>
+            <Label htmlFor="sin-aportes-aguinaldo">Aguinaldo sin aportes</Label>
+            <p className="text-sm text-muted-foreground">
+              Si está activado, las horas extras sin BPS —y el sueldo de los meses en que no
+              aporta— generan aguinaldo en la tabla informal, sin descuentos ni prima por
+              presentismo. Apagado, el aguinaldo solo lleva la parte con aportes.
+            </p>
+          </div>
+          <Switch
+            id="sin-aportes-aguinaldo"
+            checked={datos.sinAportesGeneraAguinaldo}
+            onCheckedChange={(v) => cambiar('sinAportesGeneraAguinaldo', v)}
             disabled={deshabilitado}
           />
         </div>

@@ -50,6 +50,8 @@ export type LiquidacionGuardada = {
     { recalculado: string; yaLiquidado: string; aPagar: string }
   >
   avisos: string[]
+  /** §7.7 — el valor del campo con que se calculó el aguinaldo; `null` en los otros tipos. */
+  sinAportesGeneraAguinaldo: boolean | null
 }
 
 /**
@@ -58,6 +60,7 @@ export type LiquidacionGuardada = {
  * romperse con una liquidación vieja de otra versión.
  */
 type Snapshot = {
+  sinAportesGeneraAguinaldo?: boolean
   resultado?: { valorHoraCalculado?: string; avisos?: string[] }
   entrada?: { salario?: { horasSemanales?: string } | null }
 }
@@ -155,5 +158,7 @@ export async function liquidacionGuardada(
     totalAPagar: importe(fila.totalAPagar),
     porLibro,
     avisos: snapshot.resultado?.avisos ?? [],
+    sinAportesGeneraAguinaldo:
+      fila.tipo === 'AGUINALDO' ? (snapshot.sinAportesGeneraAguinaldo ?? false) : null,
   }
 }

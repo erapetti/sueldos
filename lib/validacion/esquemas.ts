@@ -134,6 +134,7 @@ export const datosEmpleado = z.object({
   // §4.2 — solo lo trae el formulario de datos; el alta no lo pide (arranca en false).
   licenciaIncluyeHorasExtrasSinBps: z.boolean().optional(),
   sinAportesGeneraSalarioVacacional: z.boolean().optional(),
+  sinAportesGeneraAguinaldo: z.boolean().optional(),
 })
 
 /**
@@ -374,6 +375,8 @@ export const registrarLicencia = z
 export const confirmarLiquidacion = z.object({
   empleadoId: idUuid,
   periodo: periodoISO,
+  /** §7.7 — el ½ aguinaldo es un período más de la secuencia; sin `tipo` es el mensual. */
+  tipo: z.enum(['MENSUAL', 'AGUINALDO']).default('MENSUAL'),
   /** Confirmación explícita del diálogo de §7.6.1 antes de generar una complementaria. */
   aceptaComplementaria: z.boolean().default(false),
 })

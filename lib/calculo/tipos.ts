@@ -233,4 +233,10 @@ export const CODIGOS = {
   SALARIO_VACACIONAL_SIN_BPS: 'SV_SIN_BPS',
   HORAS_EXTRAS_LICENCIA: 'HE_LICENCIA',
   HORAS_EXTRAS_SIN_BPS_LICENCIA: 'HE_SIN_BPS_LICENCIA',
+  /** §7.7 — la remuneración de un mes del semestre: informativa, no suma. */
+  AGUINALDO_MES: 'AG_MES',
+  /** §7.7 — Σ de las remuneraciones del semestre: informativa, no suma. */
+  AGUINALDO_SEMESTRE: 'AG_SEMESTRE',
+  AGUINALDO: 'AGUINALDO',
+  PRIMA_PRESENTISMO: 'PRIMA_PRESENTISMO',
 } as const

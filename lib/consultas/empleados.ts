@@ -10,7 +10,7 @@ import 'server-only'
 import { Prisma } from '@/lib/db/generated/client'
 import { prisma } from '@/lib/db/prisma'
 import type { EstadoEmpleado } from '@/lib/calculo/estado'
-import { DIA_UMBRAL_LIQUIDACION } from '@/lib/calculo/estado'
+import { DIA_UMBRAL_LIQUIDACION, ultimoAguinaldoVencido } from '@/lib/calculo/estado'
 import { aISO, dia, hoy, primerDiaDelMes, sumarMeses } from '@/lib/format/dates'
 import type { NivelAcceso } from '@/lib/auth/guards'
 
@@ -32,6 +32,11 @@ export type FilaEmpleado = {
    * (§1.15), que no tiene por qué ser el que hay que resolver.
    */
   periodoDelEstado: string | null
+  /**
+   * De qué tipo es el período que el estado reclama: el ½ aguinaldo es un período más de la
+   * secuencia (§7.7) y su enlace lleva `&tipo=aguinaldo`. `null` si no reclama nada.
+   */
+  tipoDelEstado: 'MENSUAL' | 'AGUINALDO' | null
   /** Con quiénes está compartido, para §8.7. */
   compartidoCon: string[]
 }
@@ -49,6 +54,7 @@ type FilaCruda = {
   nivel: string
   estado: string
   periodo_estado: string | null
+  tipo_estado: string | null
   /** Array JSON: se agrega en SQL para no hacer una consulta por fila. */
   compartido_con: string | string[] | null
 }
@@ -80,6 +86,7 @@ function mapear(fila: FilaCruda): FilaEmpleado {
     nivel: fila.nivel as NivelAcceso,
     estado: fila.estado as EstadoEmpleado,
     periodoDelEstado: fila.periodo_estado,
+    tipoDelEstado: fila.tipo_estado === 'AGUINALDO' ? 'AGUINALDO' : fila.tipo_estado ? 'MENSUAL' : null,
     compartidoCon: leerNombres(fila.compartido_con),
   }
 }
@@ -92,7 +99,7 @@ function mapear(fila: FilaCruda): FilaEmpleado {
  * resolver— y tienen que decir lo mismo: si se separan, el chip diría «Falta liquidación» y
  * llevaría al mes equivocado.
  */
-function condicionesDeEstado(m0: string, m1: string, diaDeHoy: number) {
+function condicionesDeEstado(m0: string, m1: string, diaDeHoy: number, aguinaldo: string) {
   const mesIngreso = Prisma.sql`DATE_FORMAT(e.fecha_ingreso, '%Y-%m-01')`
   const mesEgreso = Prisma.sql`DATE_FORMAT(e.fecha_egreso, '%Y-%m-01')`
 
@@ -101,7 +108,29 @@ function condicionesDeEstado(m0: string, m1: string, diaDeHoy: number) {
   const vinculoM1 = Prisma.sql`
     (${m1} >= ${mesIngreso} AND (e.fecha_egreso IS NULL OR ${m1} <= ${mesEgreso}))`
 
+  /*
+    §7.7 — el último aguinaldo cuyo aviso ya corrió, si le corresponde a la empleada y no está
+    confirmado. Le corresponde si empezó antes de su mes —sin meses en el semestre no hay base— y
+    no egresó antes: ese va en la liquidación final (§7.13). Y si tiene algo que liquidar: aporta
+    en el mes del aguinaldo o tiene encendido `sin_aportes_genera_aguinaldo`; sin eso el semestre
+    no genera aguinaldo y no habría nada que confirmar.
+  */
+  const aporta = Prisma.sql`EXISTS (
+    SELECT 1 FROM empleado_aporte_bps a
+    WHERE a.empleado_id = e.id
+      AND a.aporta_bps = TRUE
+      AND a.fecha_vigencia = (
+        SELECT MAX(a2.fecha_vigencia) FROM empleado_aporte_bps a2
+        WHERE a2.empleado_id = e.id AND a2.fecha_vigencia <= ${aguinaldo}
+      )
+  )`
+
   return {
+    faltaAguinaldo: Prisma.sql`
+      (${mesIngreso} < ${aguinaldo}
+        AND (e.fecha_egreso IS NULL OR ${mesEgreso} >= ${aguinaldo})
+        AND (e.sin_aportes_genera_aguinaldo = TRUE OR ${aporta})
+        AND COALESCE(liq.tiene_aguinaldo, 0) = 0)`,
     faltaM0: Prisma.sql`
       (${diaDeHoy} >= ${DIA_UMBRAL_LIQUIDACION} AND ${vinculoM0} AND COALESCE(liq.tiene_m0, 0) = 0)`,
     faltaM1: Prisma.sql`
@@ -119,7 +148,7 @@ function sqlEstado(cond: ReturnType<typeof condicionesDeEstado>) {
   return Prisma.sql`
     CASE
       WHEN liq.hay_impaga = 1 THEN 'FALTA_PAGAR'
-      WHEN ${cond.faltaM0} OR ${cond.faltaM1} THEN 'FALTA_LIQUIDACION'
+      WHEN ${cond.faltaM0} OR ${cond.faltaM1} OR ${cond.faltaAguinaldo} THEN 'FALTA_LIQUIDACION'
       WHEN e.fecha_egreso IS NOT NULL THEN 'BAJA'
       ELSE 'ACTIVO'
     END`
@@ -133,12 +162,32 @@ function sqlEstado(cond: ReturnType<typeof condicionesDeEstado>) {
  * Va como texto `AAAA-MM` porque termina en un `?periodo=` de la URL, y las tres ramas se
  * formatean igual para que la columna no cambie de tipo según la fila.
  */
-function sqlPeriodoDelEstado(m0: string, m1: string, cond: ReturnType<typeof condicionesDeEstado>) {
+function sqlPeriodoDelEstado(
+  m0: string,
+  m1: string,
+  aguinaldo: string,
+  cond: ReturnType<typeof condicionesDeEstado>,
+) {
   return Prisma.sql`
     CASE
-      WHEN liq.hay_impaga = 1 THEN DATE_FORMAT(liq.periodo_impago, '%Y-%m')
+      WHEN liq.hay_impaga = 1 THEN LEFT(liq.impago_clave, 7)
       WHEN ${cond.faltaM1} THEN DATE_FORMAT(${m1}, '%Y-%m')
       WHEN ${cond.faltaM0} THEN DATE_FORMAT(${m0}, '%Y-%m')
+      WHEN ${cond.faltaAguinaldo} THEN DATE_FORMAT(${aguinaldo}, '%Y-%m')
+      ELSE NULL
+    END`
+}
+
+/**
+ * De qué tipo es ese período: el de la impaga más vieja, o el aguinaldo cuando es lo único que
+ * falta. Las mensuales se resuelven antes que el aguinaldo, que las necesita confirmadas.
+ */
+function sqlTipoDelEstado(cond: ReturnType<typeof condicionesDeEstado>) {
+  return Prisma.sql`
+    CASE
+      WHEN liq.hay_impaga = 1 THEN SUBSTRING(liq.impago_clave, 11)
+      WHEN ${cond.faltaM1} OR ${cond.faltaM0} THEN 'MENSUAL'
+      WHEN ${cond.faltaAguinaldo} THEN 'AGUINALDO'
       ELSE NULL
     END`
 }
@@ -152,12 +201,14 @@ function sqlPeriodoDelEstado(m0: string, m1: string, cond: ReturnType<typeof con
  * empleada tiene que seguir apareciendo en «Falta pagar». Cuentan solo los libros con importe
  * positivo: una diferencia negativa se compensa contra el saldo de su libro, no con un pago.
  */
-function sqlLiquidaciones(m0: string, m1: string) {
+function sqlLiquidaciones(m0: string, m1: string, aguinaldo: string) {
   return Prisma.sql`
     SELECT
       l.empleado_id,
       MAX(CASE WHEN l.tipo = 'MENSUAL' AND l.periodo = ${m0} THEN 1 ELSE 0 END) AS tiene_m0,
       MAX(CASE WHEN l.tipo = 'MENSUAL' AND l.periodo = ${m1} THEN 1 ELSE 0 END) AS tiene_m1,
+      -- §7.7 — el último aguinaldo vencido, confirmado.
+      MAX(CASE WHEN l.tipo = 'AGUINALDO' AND l.periodo = ${aguinaldo} THEN 1 ELSE 0 END) AS tiene_aguinaldo,
       MAX(
         CASE
           WHEN l.total_a_pagar_formal > 0 AND COALESCE(pagos.pago_formal, 0) = 0 THEN 1
@@ -165,13 +216,16 @@ function sqlLiquidaciones(m0: string, m1: string) {
           ELSE 0
         END
       ) AS hay_impaga,
-      -- El mes de la impaga más vieja, que es el que hay que ir a cobrar primero.
+      -- La impaga más vieja, que es la que hay que ir a cobrar primero: AAAA-MM-DD seguido de su
+      -- tipo, para que el enlace del chip abra el mensual o el aguinaldo de ese mes.
       MIN(
         CASE
-          WHEN l.total_a_pagar_formal > 0 AND COALESCE(pagos.pago_formal, 0) = 0 THEN l.periodo
-          WHEN l.total_a_pagar_informal > 0 AND COALESCE(pagos.pago_informal, 0) = 0 THEN l.periodo
+          WHEN l.total_a_pagar_formal > 0 AND COALESCE(pagos.pago_formal, 0) = 0
+            THEN CONCAT(DATE_FORMAT(l.periodo, '%Y-%m-%d'), l.tipo)
+          WHEN l.total_a_pagar_informal > 0 AND COALESCE(pagos.pago_informal, 0) = 0
+            THEN CONCAT(DATE_FORMAT(l.periodo, '%Y-%m-%d'), l.tipo)
         END
-      ) AS periodo_impago
+      ) AS impago_clave
     FROM liquidaciones l
     LEFT JOIN (
       SELECT
@@ -204,7 +258,8 @@ export async function listarEmpleadosVisibles(usuarioId: string): Promise<FilaEm
   const referencia = hoy()
   const m0 = aISO(primerDiaDelMes(referencia))
   const m1 = aISO(sumarMeses(primerDiaDelMes(referencia), -1))
-  const condiciones = condicionesDeEstado(m0, m1, dia(referencia))
+  const aguinaldo = aISO(ultimoAguinaldoVencido(referencia))
+  const condiciones = condicionesDeEstado(m0, m1, dia(referencia), aguinaldo)
 
   const filas = await prisma.$queryRaw<FilaCruda[]>`
     SELECT
@@ -219,12 +274,13 @@ export async function listarEmpleadosVisibles(usuarioId: string): Promise<FilaEm
       e.fecha_egreso,
       CASE WHEN e.dueno_id = ${usuarioId} THEN 'DUENO' ELSE perm.permiso END AS nivel,
       ${sqlEstado(condiciones)} AS estado,
-      ${sqlPeriodoDelEstado(m0, m1, condiciones)} AS periodo_estado,
+      ${sqlPeriodoDelEstado(m0, m1, aguinaldo, condiciones)} AS periodo_estado,
+      ${sqlTipoDelEstado(condiciones)} AS tipo_estado,
       comp.nombres AS compartido_con
     FROM empleados e
     JOIN usuarios d ON d.id = e.dueno_id
     LEFT JOIN empleado_permisos perm ON perm.empleado_id = e.id AND perm.usuario_id = ${usuarioId}
-    LEFT JOIN (${sqlLiquidaciones(m0, m1)}) liq ON liq.empleado_id = e.id
+    LEFT JOIN (${sqlLiquidaciones(m0, m1, aguinaldo)}) liq ON liq.empleado_id = e.id
     LEFT JOIN (${SQL_COMPARTIDOS}) comp ON comp.empleado_id = e.id
     WHERE e.visible = TRUE
       AND (e.dueno_id = ${usuarioId} OR perm.usuario_id IS NOT NULL)
@@ -247,7 +303,8 @@ export async function listarTodosLosEmpleados(
   const referencia = hoy()
   const m0 = aISO(primerDiaDelMes(referencia))
   const m1 = aISO(sumarMeses(primerDiaDelMes(referencia), -1))
-  const condiciones = condicionesDeEstado(m0, m1, dia(referencia))
+  const aguinaldo = aISO(ultimoAguinaldoVencido(referencia))
+  const condiciones = condicionesDeEstado(m0, m1, dia(referencia), aguinaldo)
 
   // Un administrador ve todo; el resto, solo lo propio y lo compartido.
   const filtro = esAdmin
@@ -271,12 +328,13 @@ export async function listarTodosLosEmpleados(
         ELSE 'ADMIN'
       END AS nivel,
       ${sqlEstado(condiciones)} AS estado,
-      ${sqlPeriodoDelEstado(m0, m1, condiciones)} AS periodo_estado,
+      ${sqlPeriodoDelEstado(m0, m1, aguinaldo, condiciones)} AS periodo_estado,
+      ${sqlTipoDelEstado(condiciones)} AS tipo_estado,
       comp.nombres AS compartido_con
     FROM empleados e
     JOIN usuarios d ON d.id = e.dueno_id
     LEFT JOIN empleado_permisos perm ON perm.empleado_id = e.id AND perm.usuario_id = ${usuarioId}
-    LEFT JOIN (${sqlLiquidaciones(m0, m1)}) liq ON liq.empleado_id = e.id
+    LEFT JOIN (${sqlLiquidaciones(m0, m1, aguinaldo)}) liq ON liq.empleado_id = e.id
     LEFT JOIN (${SQL_COMPARTIDOS}) comp ON comp.empleado_id = e.id
     WHERE ${filtro}
     ORDER BY e.alias`

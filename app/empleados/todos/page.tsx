@@ -31,6 +31,7 @@ export default async function PantallaTodos() {
     nivel: e.nivel,
     estado: e.estado,
     periodoDelEstado: e.periodoDelEstado,
+    tipoDelEstado: e.tipoDelEstado,
     compartidoCon: e.compartidoCon,
   }))
 

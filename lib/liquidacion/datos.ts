@@ -15,8 +15,7 @@ import { calcularLiquidacionMensual } from '@/lib/calculo/liquidacion'
 import { diasDeLicenciaEnRango } from '@/lib/calculo/licencias'
 import { armarHorasExtrasDeLicencia } from './licencia'
 import type { EntradaLiquidacion, ResultadoLiquidacion } from '@/lib/calculo/tipos'
-import type { EstadoDePago } from '@/lib/calculo/cuentaCorriente'
-import { INCLUIR_PAGOS, pagoDeLiquidacion, ultimoPago } from './pago'
+import { previasDelPeriodo, type LiquidacionPrevia } from './previas'
 import { primerDiaDelMes, ultimoDiaDelMes } from '@/lib/format/dates'
 
 export type ContextoLiquidacion = {
@@ -28,16 +27,7 @@ export type ContextoLiquidacion = {
   /** Secuencia que le tocaría a una liquidación nueva de este período (§4.14). */
   proximaSecuencia: number
   /** Liquidaciones vigentes previas del mismo (empleado, período, tipo). */
-  liquidacionesPrevias: {
-    id: string
-    secuencia: number
-    totalAPagar: Decimal
-    /** §4.14 — qué libros de esta liquidación ya se pagaron. */
-    pago: EstadoDePago
-    confirmadaEn: Date | null
-    /** Cuándo se terminó de cobrar, o `null` si no cobró ningún libro. */
-    pagadaEn: Date | null
-  }[]
+  liquidacionesPrevias: LiquidacionPrevia[]
 }
 
 /**
@@ -132,16 +122,7 @@ export async function armarContextoLiquidacion(
     prisma.licencia.findMany({
       where: { empleadoId, fechaDesde: { lte: hasta }, fechaHasta: { gte: desde } },
     }),
-    prisma.liquidacion.findMany({
-      where: {
-        empleadoId,
-        periodo: desde,
-        tipo: 'MENSUAL',
-        estado: { not: 'ANULADA' },
-      },
-      orderBy: { secuencia: 'asc' },
-      include: INCLUIR_PAGOS,
-    }),
+    previasDelPeriodo(empleadoId, desde, 'MENSUAL'),
   ])
 
   // Días comprendidos en algún período de licencia, recortados al mes (§4.15.2, §6.4).
@@ -158,22 +139,8 @@ export async function armarContextoLiquidacion(
     licencias,
   })
 
-  const liquidacionesPrevias = previas.map((l) => ({
-    id: l.id,
-    secuencia: l.secuencia,
-    totalAPagar: aDecimal(l.totalAPagar),
-    pago: pagoDeLiquidacion(l),
-    confirmadaEn: l.confirmadaEn,
-    pagadaEn: ultimoPago(l),
-  }))
-
-  // §7.6.1 — solo cuentan las confirmadas; un borrador todavía no liquidó nada.
-  const confirmadas = previas.filter((l) => l.estado === 'CONFIRMADA')
-  const yaLiquidado = (columna: 'totalAPagarFormal' | 'totalAPagarInformal') =>
-    confirmadas.reduce((acc, l) => acc.plus(aDecimal(l[columna])), new Decimal(0))
-
-  const totalYaLiquidadoFormal = yaLiquidado('totalAPagarFormal')
-  const totalYaLiquidadoInformal = yaLiquidado('totalAPagarInformal')
+  const { liquidacionesPrevias, proximaSecuencia, totalYaLiquidadoFormal, totalYaLiquidadoInformal } =
+    previas
 
   const entrada: EntradaLiquidacion = {
     periodo: desde,
@@ -253,7 +220,7 @@ export async function armarContextoLiquidacion(
     entrada,
     cuotasPendientesIds: cuotas.filter((c) => c.estado === 'PENDIENTE').map((c) => c.id),
     totalCuotas: cuotas.reduce((acc, c) => acc.plus(aDecimal(c.monto)), new Decimal(0)),
-    proximaSecuencia: previas.length + 1,
+    proximaSecuencia,
     liquidacionesPrevias,
   }
 }

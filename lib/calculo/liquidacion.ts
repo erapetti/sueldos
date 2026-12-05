@@ -25,6 +25,8 @@ import {
   ultimoDiaDelMes,
 } from '@/lib/format/dates'
 import { calcularBoletos, horasDelDia } from './boletos'
+import { lineasDeDescuentosBps } from './bps'
+import { cerrarTablas } from './cierre'
 import { agruparDias, renglonesDeHorasExtrasDeLicencia } from './licenciaValor'
 import { lineaDeHorasExtrasDeLicencia, lineaDeHorasExtrasSinBpsDeLicencia } from './licenciaLineas'
 import { ErrorDatosFaltantes, type DatoFaltante } from './errores'
@@ -431,25 +433,11 @@ export function calcularLiquidacionMensual(entrada: EntradaLiquidacion): Resulta
   }
 
   // ── Paso 5: descuentos de BPS, una línea por concepto (§6.3) ─────────────────────────
-  let totalDescuentosBps = new Decimal(0)
-
-  if (aportaBps) {
-    for (const concepto of entrada.conceptosBps) {
-      const importe = redondearPesos(materiaGravada.times(concepto.porcentaje).dividedBy(100))
-      totalDescuentosBps = totalDescuentosBps.plus(importe)
-      lineas.push({
-        tabla: tablaBase,
-        codigo: CODIGOS.DESCUENTO_BPS,
-        descripcion: concepto.seguroSalud
-          ? `${concepto.concepto} (seguro ${concepto.seguroSalud})`
-          : concepto.concepto,
-        cantidad: concepto.porcentaje,
-        valorUnitario: materiaGravada,
-        importe,
-        signo: -1,
-      })
-    }
-  }
+  const descuentos = aportaBps
+    ? lineasDeDescuentosBps(materiaGravada, entrada.conceptosBps, tablaBase)
+    : { lineas: [], total: new Decimal(0) }
+  const totalDescuentosBps = descuentos.total
+  lineas.push(...descuentos.lineas)
   // El §6.3 pide además la leyenda «Empleado sin aportes al BPS» en el encabezado. No se
   // emite, por decisión del usuario: se deduce de las líneas —no hay materia gravada ni
   // ningún descuento de BPS— y aparecía dos veces en la misma pantalla. Divergencia
@@ -605,37 +593,18 @@ export function calcularLiquidacionMensual(entrada: EntradaLiquidacion): Resulta
     })
   }
 
-  // ── Paso 11: un total a pagar por tabla ──────────────────────────────────────────────
+  // ── Paso 11: un total a pagar por tabla (§6.2) ───────────────────────────────────────
   //
-  // Cada total es la suma **con signo** de las líneas de su tabla. Las de signo 0 —materia
-  // gravada y subtotal— no suman: son informativas, y su importe ya está en las líneas que
-  // las componen.
-  const sumarTabla = (tabla: Libro) =>
-    lineas
-      .filter((l) => l.tabla === tabla)
-      .reduce((acc, l) => acc.plus(l.importe.times(l.signo)), new Decimal(0))
-
-  const totalRecalculadoFormal = sumarTabla('FORMAL')
-  const totalRecalculadoInformal = sumarTabla('INFORMAL')
-
-  // Cada tabla cierra en su total si tiene alguna línea. La formal existe siempre que la
-  // empleada aporte —como mínimo tiene el salario base— y también, sin aportes, cuando queda
-  // una cuota de un préstamo formal. La informal, solo si algo cayó en ella.
-  for (const tabla of ['FORMAL', 'INFORMAL'] as const) {
-    if (!lineas.some((l) => l.tabla === tabla)) continue
-    lineas.push({
-      tabla,
-      codigo: CODIGOS.TOTAL,
-      descripcion: 'Total a pagar',
-      cantidad: null,
-      valorUnitario: null,
-      importe: tabla === 'FORMAL' ? totalRecalculadoFormal : totalRecalculadoInformal,
-      signo: 0,
-      destacada: true,
-    })
-  }
-
-  const totalRecalculado = totalRecalculadoFormal.plus(totalRecalculadoInformal)
+  // El cierre es común a todas las liquidaciones (`cerrarTablas`): cada tabla con alguna línea
+  // termina en su total —la formal existe siempre que la empleada aporte, y también, sin
+  // aportes, cuando queda una cuota de un préstamo formal; la informal, solo si algo cayó en
+  // ella— y lo que se paga en cada libro es su recalculado menos lo ya liquidado **de ese
+  // libro** (§7.6.1): una complementaria que solo cambia el informal da diferencia cero en el
+  // formal y no vuelve a mover un asiento ya pagado.
+  const { lineas: ordenadas, totales } = cerrarTablas(lineas, {
+    formal: entrada.totalYaLiquidadoFormal,
+    informal: entrada.totalYaLiquidadoInformal,
+  })
 
   // §6.9 / §13.1 — la liquidación del mes de egreso está incompleta hasta que se especifique
   // el cálculo del despido y de la licencia no gozada.
@@ -646,25 +615,6 @@ export function calcularLiquidacionMensual(entrada: EntradaLiquidacion): Resulta
   ) {
     avisos.push('Liquidación final: falta calcular despido y licencia no gozada.')
   }
-
-  /*
-    §7.6.1 — lo que se paga en cada libro es su recalculado menos lo ya liquidado **de ese
-    libro**. Así una complementaria que solo cambia el informal da diferencia cero en el
-    formal, y el asiento del libro ya pagado no se toca.
-  */
-  const totalAPagarFormal = totalRecalculadoFormal.minus(entrada.totalYaLiquidadoFormal)
-  const totalAPagarInformal = totalRecalculadoInformal.minus(entrada.totalYaLiquidadoInformal)
-  const totalYaLiquidado = entrada.totalYaLiquidadoFormal.plus(entrada.totalYaLiquidadoInformal)
-  const totalAPagar = totalAPagarFormal.plus(totalAPagarInformal)
-
-  /**
-   * El `orden` se asigna acá: numera la tabla formal y sigue con la informal. Es el orden de
-   * presentación y el que se persiste, así que las líneas se releen siempre igual (§4.14).
-   */
-  const ordenadas: LineaLiquidacion[] = [
-    ...lineas.filter((l) => l.tabla === 'FORMAL'),
-    ...lineas.filter((l) => l.tabla === 'INFORMAL'),
-  ].map((linea, i) => ({ ...linea, orden: i + 1 }))
 
   return {
     periodo,
@@ -677,15 +627,7 @@ export function calcularLiquidacionMensual(entrada: EntradaLiquidacion): Resulta
     totalDescuentosBps,
     subtotal,
     boletos: detalleBoletos,
-    totalRecalculadoFormal,
-    totalRecalculadoInformal,
-    totalRecalculado,
-    totalYaLiquidadoFormal: entrada.totalYaLiquidadoFormal,
-    totalYaLiquidadoInformal: entrada.totalYaLiquidadoInformal,
-    totalYaLiquidado,
-    totalAPagarFormal,
-    totalAPagarInformal,
-    totalAPagar,
+    ...totales,
     avisos,
   }
 }

@@ -11,6 +11,10 @@ import {
   puedeVer,
 } from '@/lib/auth/guards'
 import { calcularPeriodo } from '@/lib/liquidacion/datos'
+import { calcularAguinaldoDelPeriodo } from '@/lib/liquidacion/aguinaldo'
+import type { TotalesDeCierre } from '@/lib/calculo/cierre'
+import type { LineaLiquidacion } from '@/lib/calculo/tipos'
+import type { LiquidacionPrevia } from '@/lib/liquidacion/previas'
 import { liquidacionGuardada } from '@/lib/liquidacion/guardada'
 import { pagosDelPeriodo } from '@/lib/liquidacion/pagos'
 import { estadoVisible } from '@/lib/liquidacion/estadoVisible'
@@ -31,7 +35,6 @@ import {
   type TipoPeriodo,
 } from '@/lib/calculo/periodos'
 import { PantallaLiquidacion, type LineaVista } from './PantallaLiquidacion'
-import { PantallaAguinaldo } from './PantallaAguinaldo'
 import { AvisoDatosFaltantes } from './AvisoDatosFaltantes'
 
 export const dynamic = 'force-dynamic'
@@ -158,27 +161,25 @@ export default async function PaginaLiquidacion({
     §7.6.1 — la URL puede pedir **una** liquidación del período por su id, que es a donde
     llevan las filas de la Lista. Se muestra tal como quedó guardada, sin recalcular nada.
 
-    Solo el mensual se abre así: el aguinaldo todavía no se liquida (§13.3). Un id que no
-    corresponde —el de otro mes, el de otra empleada, uno inventado— vuelve al listado, que es
+    Un id que no corresponde —el de otro mes, el de otra empleada, uno inventado— vuelve al listado, que es
     donde se ve qué liquidaciones hay.
   */
   if (liquidacionTexto !== undefined) {
-    const guardada =
-      actual.tipo === 'MENSUAL'
-        ? await liquidacionGuardada(id, periodo, 'MENSUAL', liquidacionTexto)
-        : null
+    const guardada = await liquidacionGuardada(id, periodo, actual.tipo, liquidacionTexto)
 
     if (!guardada) {
       redirect(`/empleados/${id}/liquidacion?${consultaDePeriodo(actual)}&vista=lista`)
     }
 
     // §7.5 — el pie, acotado a esta liquidación: es de la única de la que habla la pantalla.
-    const pagos = await pagosDelPeriodo(id, periodo, 'MENSUAL', guardada.id)
+    const pagos = await pagosDelPeriodo(id, periodo, actual.tipo, guardada.id)
 
     return (
       <PantallaLiquidacion
         {...comunes}
         {...delNavegador}
+        tipo={actual.tipo}
+        aguinaldoInformalIncluido={guardada.sinAportesGeneraAguinaldo ?? undefined}
         estado={guardada.estado}
         mostrada={{
           id: guardada.id,
@@ -208,43 +209,56 @@ export default async function PaginaLiquidacion({
 
   const estado = estadoDelPeriodo(liquidacionesDeLaEmpleada, aISO(periodo), actual.tipo)
 
-  // El aguinaldo tiene otro formato y su fórmula está pendiente (§13.3): por ahora la pantalla
-  // informa eso, con el mismo encabezado y el mismo navegador que el resto.
-  if (actual.tipo === 'AGUINALDO') {
-    return (
-      <PantallaAguinaldo
-        empleadoId={id}
-        alias={acceso.empleado.alias}
-        nombreCompleto={acceso.empleado.nombreCompleto}
-        listadoDeOrigen={listadoDeOrigen(acceso.nivel)}
-        periodo={aPeriodoISO(periodo)}
-        estado={estado}
-        vista={vista}
-        pedido={pedido}
-        {...delNavegador}
-      />
-    )
-  }
-
   /**
    * §7.6 — la liquidación del mes recién se puede confirmar desde el día 23 (§4.2.3). Se
    * resuelve acá y no en la pantalla porque depende de qué día es hoy: calculado en el
    * cliente, el primer dibujado no coincidiría con el del servidor.
    */
-  const puedeConfirmar = sePuedeConfirmar(periodo)
+  const puedeConfirmar = sePuedeConfirmar(periodo, undefined, actual.tipo)
 
-  let calculo
+  /*
+    Lo que la pantalla necesita de cada tipo, en una forma común: las líneas y los totales son
+    los mismos, y lo que cambia es de dónde sale el valor hora y las horas del encabezado —el
+    aguinaldo no los tiene— y la nota de la parte informal, que es solo del aguinaldo.
+  */
+  type Calculo = {
+    resultado: TotalesDeCierre & { lineas: LineaLiquidacion[]; avisos: string[] }
+    liquidacionesPrevias: LiquidacionPrevia[]
+    valorHoraCalculado: string
+    horasSemanales: string | null
+    aguinaldoInformalIncluido?: boolean
+  }
+
+  let calculo: Calculo
   try {
-    calculo = await calcularPeriodo(id, periodo)
+    if (actual.tipo === 'AGUINALDO') {
+      const { contexto, resultado } = await calcularAguinaldoDelPeriodo(id, periodo)
+      calculo = {
+        resultado,
+        liquidacionesPrevias: contexto.liquidacionesPrevias,
+        valorHoraCalculado: '0',
+        horasSemanales: null,
+        aguinaldoInformalIncluido: contexto.sinAportesGeneraAguinaldo,
+      }
+    } else {
+      const { contexto, resultado } = await calcularPeriodo(id, periodo)
+      calculo = {
+        resultado,
+        liquidacionesPrevias: contexto.liquidacionesPrevias,
+        valorHoraCalculado: resultado.valorHoraCalculado.toFixed(2),
+        // §5.2 — las del registro de salario vigente en el período, no las de hoy.
+        horasSemanales: contexto.entrada.salario?.horasSemanales.toString() ?? null,
+      }
+    }
   } catch (e) {
     if (e instanceof ErrorDatosFaltantes) {
       // §6.8 — no se muestran números parciales: solo el cartel con lo que falta.
-      return <AvisoDatosFaltantes {...comunes} faltantes={e.faltantes} />
+      return <AvisoDatosFaltantes {...comunes} tipo={actual.tipo} faltantes={e.faltantes} />
     }
     throw e
   }
 
-  const { contexto, resultado } = calculo
+  const { resultado } = calculo
 
   const lineas: LineaVista[] = resultado.lineas.map((l) => ({
     orden: l.orden,
@@ -258,7 +272,7 @@ export default async function PaginaLiquidacion({
     destacada: Boolean(l.destacada),
   }))
 
-  const previas = contexto.liquidacionesPrevias
+  const previas = calculo.liquidacionesPrevias
     .filter((l) => l.confirmadaEn !== null)
     .map((l) => ({
       id: l.id,
@@ -274,13 +288,14 @@ export default async function PaginaLiquidacion({
     <PantallaLiquidacion
       {...comunes}
       {...delNavegador}
+      tipo={actual.tipo}
+      aguinaldoInformalIncluido={calculo.aguinaldoInformalIncluido}
       estado={estado}
       // Sin secuencia en la URL se mira el período entero, no una liquidación concreta.
       mostrada={null}
       lineas={lineas}
-      valorHoraCalculado={resultado.valorHoraCalculado.toFixed(2)}
-      // §5.2 — las del registro de salario vigente en el período, no las de hoy.
-      horasSemanales={contexto.entrada.salario?.horasSemanales.toString() ?? null}
+      valorHoraCalculado={calculo.valorHoraCalculado}
+      horasSemanales={calculo.horasSemanales}
       totalRecalculado={resultado.totalRecalculado.toFixed(2)}
       totalYaLiquidado={resultado.totalYaLiquidado.toFixed(2)}
       totalAPagar={resultado.totalAPagar.toFixed(2)}
@@ -302,7 +317,8 @@ export default async function PaginaLiquidacion({
       cedula={acceso.empleado.cedula}
       vinculo={vinculo}
       previas={previas}
-      puedeConfirmar={puedeConfirmar}
+      // Un semestre sin nada que genere aguinaldo no tiene qué confirmar (§7.7, caso 80).
+      puedeConfirmar={puedeConfirmar && lineas.length > 0}
     />
   )
 }

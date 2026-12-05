@@ -5,7 +5,7 @@
  * misma consulta que lista los empleados (§11); esta función es la definición de referencia
  * y la que se testea.
  */
-import { dia, mismoPeriodo, primerDiaDelMes, sumarMeses } from '@/lib/format/dates'
+import { anio, dia, fecha, mismoPeriodo, primerDiaDelMes, sumarMeses } from '@/lib/format/dates'
 
 export type EstadoEmpleado = 'FALTA_PAGAR' | 'FALTA_LIQUIDACION' | 'BAJA' | 'ACTIVO'
 
@@ -15,6 +15,14 @@ export type EntradaEstado = {
   fechaEgreso: Date | null
   /** Períodos (primer día del mes) con liquidación MENSUAL confirmada y no anulada. */
   periodosMensualesConfirmados: readonly Date[]
+  /** Períodos (primer día del mes) con liquidación AGUINALDO confirmada y no anulada (§7.7). */
+  periodosAguinaldoConfirmados: readonly Date[]
+  /**
+   * §7.7 — si el último aguinaldo vencido tiene algo que liquidar: la empleada aporta en el mes del
+   * aguinaldo o tiene encendido `sin_aportes_genera_aguinaldo`. Sin eso el semestre no genera
+   * aguinaldo, no hay nada que confirmar y el estado reclamaría para siempre un aguinaldo imposible.
+   */
+  aguinaldoGeneraImporte: boolean
   /**
    * §4.2.3 — existe alguna liquidación confirmada, de cualquier período y tipo, sin ningún
    * movimiento de cuenta corriente de tipo PAGO vinculado.
@@ -31,6 +39,39 @@ export type EntradaEstado = {
  * liquidar.
  */
 export const DIA_UMBRAL_LIQUIDACION = 23
+
+/**
+ * §7.7 — el día de junio y de diciembre a partir del cual un aguinaldo sin confirmar hace que la
+ * empleada figure «Falta liquidación». Es un criterio de la aplicación, más temprano que los plazos
+ * legales —30/06 y, en diciembre, dentro de los 10 días anteriores al 24/12—, para que el aviso
+ * llegue antes del vencimiento.
+ */
+export const DIA_AVISO_AGUINALDO = 15
+
+/**
+ * El período (1/6 o 1/12) del último aguinaldo cuyo aviso ya corrió a `hoy`: el de diciembre
+ * desde el 15/12, el de junio desde el 15/06, y hasta el 15/06 el de diciembre del año anterior.
+ * Sigue siendo ese hasta que llega el aviso del siguiente, así que un aguinaldo sin confirmar no
+ * deja de reclamarse el 1° de enero.
+ */
+export function ultimoAguinaldoVencido(hoy: Date): Date {
+  const a = anio(hoy)
+  if (hoy.getTime() >= fecha(a, 12, DIA_AVISO_AGUINALDO).getTime()) return fecha(a, 12, 1)
+  if (hoy.getTime() >= fecha(a, 6, DIA_AVISO_AGUINALDO).getTime()) return fecha(a, 6, 1)
+  return fecha(a - 1, 12, 1)
+}
+
+/**
+ * §7.7 — el aguinaldo `periodo` le corresponde a quien tuvo vínculo en su mes **y** empezó antes: un
+ * empleado que ingresó en diciembre no tiene meses de junio a noviembre, y el que egresó antes de
+ * junio cobra su aguinaldo en la liquidación final (§7.13).
+ */
+function leCorrespondeAguinaldo(periodo: Date, fechaIngreso: Date, fechaEgreso: Date | null): boolean {
+  const p = periodo.getTime()
+  if (primerDiaDelMes(fechaIngreso).getTime() >= p) return false
+  if (fechaEgreso && primerDiaDelMes(fechaEgreso).getTime() < p) return false
+  return true
+}
 
 /**
  * Un período cuenta solo si el empleado tuvo vínculo vigente en ese mes:
@@ -62,7 +103,14 @@ export function faltaLiquidacion(entrada: EntradaEstado): boolean {
     tuvoVinculoEn(m1, fechaIngreso, fechaEgreso) &&
     !hayConfirmadaDe(periodosMensualesConfirmados, m1)
 
-  return faltaM0 || faltaM1
+  // §7.7 — el aguinaldo vencido sin confirmar, siempre que tenga algo que liquidar.
+  const aguinaldo = ultimoAguinaldoVencido(hoy)
+  const faltaAguinaldo =
+    entrada.aguinaldoGeneraImporte &&
+    leCorrespondeAguinaldo(aguinaldo, fechaIngreso, fechaEgreso) &&
+    !hayConfirmadaDe(entrada.periodosAguinaldoConfirmados, aguinaldo)
+
+  return faltaM0 || faltaM1 || faltaAguinaldo
 }
 
 /**

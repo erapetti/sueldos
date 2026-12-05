@@ -29,9 +29,12 @@ import {
 } from '@/lib/format/dates'
 import {
   admiteLiquidacionNueva,
+  etiquetaPeriodo,
   primerDiaConfirmable,
+  type TipoPeriodo,
   type VistaDeLiquidacion,
 } from '@/lib/calculo/periodos'
+import Link from 'next/link'
 import type { EstadoVisible } from '@/lib/liquidacion/estadoVisible'
 import { CODIGOS } from '@/lib/calculo/tipos'
 import { DialogoDeAccion } from '@/components/dominio/DialogoDeAccion'
@@ -191,6 +194,13 @@ export function PantallaLiquidacion(props: {
   nombreCompleto: string
   listadoDeOrigen: ListadoDePersonal
   periodo: string
+  /** §7.7 — el ½ aguinaldo se dibuja con esta misma pantalla; sin `tipo` es la mensual. */
+  tipo?: TipoPeriodo
+  /**
+   * §7.7 — solo en el aguinaldo: si el empleado tiene encendido `sin_aportes_genera_aguinaldo`, para
+   * decir si la parte informal está incluida y dónde cambiarlo.
+   */
+  aguinaldoInformalIncluido?: boolean
   puedeEditar: boolean
   /** El desglose a dibujar: el cálculo de hoy, o el guardado de la liquidación pedida. */
   lineas: LineaVista[]
@@ -257,6 +267,8 @@ export function PantallaLiquidacion(props: {
   const [modoLista, setModoLista] = useModoLista(props.vista, props.pedido)
 
   const periodo = useMemo(() => parsePeriodo(props.periodo), [props.periodo])
+  const tipo = props.tipo ?? 'MENSUAL'
+  const esAguinaldo = tipo === 'AGUINALDO'
 
   /**
    * §7.6.1 — la pantalla tiene dos modos y `mostrada` los separa.
@@ -450,6 +462,7 @@ export function PantallaLiquidacion(props: {
         confirmarLiquidacionMensual({
           empleadoId: props.empleadoId,
           periodo: props.periodo,
+          tipo,
           aceptaComplementaria,
         }),
       {
@@ -496,7 +509,7 @@ export function PantallaLiquidacion(props: {
 
         <NavegadorDePeriodo
           empleadoId={props.empleadoId}
-          actual={{ periodo, tipo: 'MENSUAL' }}
+          actual={{ periodo, tipo }}
           estado={props.estado}
           onCobrar={aCobrar ? () => setCobrando(true) : undefined}
           puedeRetroceder={props.puedeRetroceder}
@@ -520,6 +533,21 @@ export function PantallaLiquidacion(props: {
         />
       ) : (
         <>
+        {esAguinaldo && props.aguinaldoInformalIncluido !== undefined ? (
+          <p className="no-print rounded-md border bg-muted px-3 py-2 text-sm">
+            {props.aguinaldoInformalIncluido
+              ? 'El aguinaldo sin aportes está incluido: lo que se pagó sin BPS también genera aguinaldo, en la tabla informal.'
+              : 'El aguinaldo sin aportes no está incluido: solo lleva lo que se pagó con BPS.'}{' '}
+            <Link
+              href={`/empleados/${props.empleadoId}?seccion=datos`}
+              className="underline underline-offset-2"
+            >
+              Cambiarlo en los datos de la empleada
+            </Link>
+            .
+          </p>
+        ) : null}
+
         {props.avisos.map((aviso) => (
           <p
             key={aviso}
@@ -536,7 +564,8 @@ export function PantallaLiquidacion(props: {
             chip del navegador.
           */
           <p className="rounded-md border bg-muted px-3 py-2 text-sm">
-            Liquidación #{mostrada.secuencia} de {formatearPeriodo(periodo)}
+            Liquidación #{mostrada.secuencia} de{' '}
+            {esAguinaldo ? etiquetaPeriodo({ periodo, tipo }) : formatearPeriodo(periodo)}
             {mostrada.confirmadaEn
               ? `, confirmada el ${formatearFecha(new Date(mostrada.confirmadaEn))}`
               : ''}
@@ -571,18 +600,26 @@ export function PantallaLiquidacion(props: {
             <dt className="text-muted-foreground">Ingreso</dt>
             <dd className="tabular">{formatearFecha(parseFechaISO(props.vinculo.fechaIngreso))}</dd>
 
-            {props.horasSemanales !== null ? (
+            {!esAguinaldo && props.horasSemanales !== null ? (
               <>
                 <dt className="text-muted-foreground">Horas semanales</dt>
                 <dd className="tabular">{formatearHoras(props.horasSemanales)}</dd>
               </>
             ) : null}
 
-            <dt className="text-muted-foreground">Valor hora calculado</dt>
-            <dd className="tabular">{formatearImporteEntero(props.valorHoraCalculado)}</dd>
+            {!esAguinaldo ? (
+              <>
+                <dt className="text-muted-foreground">Valor hora calculado</dt>
+                <dd className="tabular">{formatearImporteEntero(props.valorHoraCalculado)}</dd>
+              </>
+            ) : null}
 
             <dt className="text-muted-foreground">Fecha</dt>
-            <dd className="font-semibold">{formatearPeriodoCapitalizado(periodo)}</dd>
+            <dd className="font-semibold">
+              {esAguinaldo
+                ? etiquetaPeriodo({ periodo, tipo })
+                : formatearPeriodoCapitalizado(periodo)}
+            </dd>
           </dl>
         </div>
 
@@ -630,6 +667,10 @@ export function PantallaLiquidacion(props: {
                         'border-b last:border-0',
                         linea.destacada && 'bg-muted/90 font-semibold',
                         linea.codigo === 'MATERIA_GRAVADA' && 'bg-muted/60 font-medium',
+                        // §7.7 — lo que se suma para llegar al aguinaldo se lee más bajo que él.
+                        linea.codigo === CODIGOS.AGUINALDO_MES && 'text-muted-foreground',
+                        linea.codigo === CODIGOS.AGUINALDO_SEMESTRE && 'font-medium',
+                        linea.codigo === CODIGOS.AGUINALDO && 'font-semibold',
                       )}
                     >
                       <td className="py-3 pr-2 pl-[22px]">{linea.descripcion}</td>
@@ -899,8 +940,10 @@ export function PantallaLiquidacion(props: {
                 <BotonApagado
                   motivo={
                     <>
-                      La liquidación de {nombreMes(mes(periodo))} se habilita el{' '}
-                      {formatearFecha(primerDiaConfirmable(periodo))}.
+                      {esAguinaldo
+                        ? `El ½ aguinaldo de ${nombreMes(mes(periodo))}`
+                        : `La liquidación de ${nombreMes(mes(periodo))}`}{' '}
+                      se habilita el {formatearFecha(primerDiaConfirmable(periodo, tipo))}.
                     </>
                   }
                 >

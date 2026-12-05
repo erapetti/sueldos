@@ -122,8 +122,10 @@ export function conceptoDeAsiento(
   tipo: AsientoDeLiquidacion['tipo'],
   periodo: string,
   complementaria: number | null,
+  /** Cómo se llama lo que se liquida: «Sueldo», o «Aguinaldo» en el ½ aguinaldo (§7.7). */
+  rotuloDelSueldo = 'Sueldo',
 ): string {
-  const prefijo = tipo === 'SUELDO' ? 'Sueldo' : 'Plan de pagos'
+  const prefijo = tipo === 'SUELDO' ? rotuloDelSueldo : 'Plan de pagos'
   return complementaria === null
     ? `${prefijo} ${periodo}`
     : `${prefijo} complementaria ${periodo} (#${complementaria})`

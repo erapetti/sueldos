@@ -554,9 +554,8 @@ bordes.
 La ruta `/empleados/[id]/aguinaldo` y `lib/format/aguinaldo.ts` se borraron: la primera solo se
 alcanzaba desde la acción que ya no existe, y el segundo solo servía para habilitarla.
 
-**El cuerpo de la pantalla sigue pendiente** (§13.3): el ½ aguinaldo muestra qué falta definir
-—si la base es el promedio del semestre, qué conceptos la integran, si lleva descuentos de
-BPS— con el mismo encabezado y el mismo navegador que la liquidación mensual.
+**El cuerpo de la pantalla** ya está implementado: es la misma `PantallaLiquidacion` de la
+mensual con `tipo = AGUINALDO`, sin el valor hora ni las horas semanales del encabezado (§1.21).
 
 **Las flechas recorren la vida laboral de la empleada, no su historia de liquidaciones.**
 Durante un tiempo la de atrás se habilitó solo si existía una liquidación no anulada en un
@@ -815,8 +814,7 @@ aún»**, por pedido del usuario. Pero no están vacíos:
   `actions/aumento.ts`. Cuando se defina el criterio, lo único que falta es producir el
   salario nuevo de cada empleado; la inserción del salario y del valor hora «en negro» con la
   misma vigencia y el mismo porcentaje ya funciona.
-- El aguinaldo solo tiene `esMesDeAguinaldo` y el semestre, que es lo único que el §7.7 deja
-  cerrado.
+- El aguinaldo dejó de estar pendiente: se implementó con la fórmula del §7.7 (§1.21).
 
 ### 1.13 La empleada sin régimen horario, y el salario que va con él
 
@@ -1775,5 +1773,77 @@ encendido, con el mismo cálculo (`calcularSalarioVacacional` con `aportaBps` de
   de la licencia**, y no los del mes de `fecha_desde` como decía el §7.11 (ajustado después en el
   SPECS). El detalle está en §1.18.
 - **`trabajo_sin_aporte_genera_aguinaldo` se llama `sin_aportes_genera_aguinaldo`** en el SPECS.
-  El campo todavía no existe en la base ni en el código (el aguinaldo no está implementado): cuando
-  se cree, tiene que nacer con ese nombre.
+  El campo se creó con ese nombre (§1.21).
+
+### 1.21 Aguinaldo (§7.7): qué se implementó y qué difiere del SPECS
+
+> Diferencias con las especificaciones surgidas el 06/12/2026.
+
+**Idea.** El ½ aguinaldo no recalcula los meses: suma las **líneas guardadas** de la última
+liquidación MENSUAL vigente de cada mes del semestre, por código de línea. Así lo que se paga es
+lo que se vio al confirmar cada mes, y un cambio posterior de un dato no se cuela.
+
+**Piezas** (pensadas para que la liquidación de egreso, §7.13, las reutilice):
+
+- `lib/calculo/aguinaldo.ts` (puro): `remuneracionDelMes`, `mesesDelSemestre`, `lineasDeAguinaldo`
+  —solo líneas, sin total a pagar ni lo ya liquidado, para componerlas con las de otra
+  liquidación— y `calcularAguinaldo`, que las cierra. El egreso llama a las mismas funciones con
+  `fecha_egreso` y obtiene los meses recortados; el mes del aguinaldo que decide si aporta es el
+  `periodo` que se le pasa.
+- `lib/calculo/bps.ts` → `lineasDeDescuentosBps` y `lib/calculo/cierre.ts` → `cerrarTablas`: lo que
+  antes estaba inline en la mensual (paso 5 y paso 11 de §6.2). La mensual, el aguinaldo y el
+  egreso comparten el cierre y los descuentos. No cambió el comportamiento de la mensual.
+- `lib/liquidacion/aguinaldo.ts` (base): `armarMesesDelAguinaldo` es lo que va a necesitar el
+  egreso; `armarContextoAguinaldo` y `calcularAguinaldoDelPeriodo` son el aguinaldo de junio o
+  diciembre. Si falta una mensual confirmada lanza `ErrorDatosFaltantes` con **todos** los meses
+  que faltan y el enlace a cada uno (código nuevo `LIQUIDACION_MENSUAL`).
+- `lib/liquidacion/previas.ts`: las liquidaciones previas del período y lo ya liquidado por libro,
+  que estaba dentro de `armarContextoLiquidacion`.
+- `actions/liquidaciones.ts`: `confirmarLiquidacionMensual` recibe `tipo` (`MENSUAL` por defecto) y
+  también confirma el aguinaldo. Mantiene el nombre porque lo llaman las pantallas y los tests;
+  anular y complementaria ya eran genéricas. El asiento se llama «Aguinaldo diciembre 2026».
+- Campo `sin_aportes_genera_aguinaldo` (`BOOLEAN NOT NULL DEFAULT false`), migración
+  `20261206000000_sin_aportes_genera_aguinaldo`, con su switch en el formulario de datos. Su valor
+  queda en el snapshot y la pantalla de una liquidación guardada muestra el de ese momento.
+
+**Diferencias con el SPECS.**
+
+- **Las horas extras de licencia integran la base.** El §7.7 dice «pasos 1, 2, 3 y 3.1»; también
+  entran el 3.2 (`HE_LICENCIA`, formal) y el 1.1 informal (`HE_SIN_BPS_LICENCIA`), porque son
+  remuneración y materia gravada. Por decisión del usuario.
+- **La asistencia perfecta se lee del snapshot de la mensual usada**, no de la tabla de faltas: la
+  remuneración y la asistencia de un mes salen de la misma foto. Por decisión del usuario.
+- **Redondeo.** El Σ/12 y la prima se calculan sin redondear y cada línea se redondea al cerrarla
+  (§6.7); la prima sale del aguinaldo sin redondear. La materia gravada es la suma de las líneas
+  ya redondeadas: aguinaldo + prima.
+- **Un semestre sin nada que genere aguinaldo** (sin aportes y con el campo apagado, caso 80) no
+  tiene líneas: la pantalla lo avisa y no se puede confirmar.
+- **Quien aportó parte del semestre y no aporta en el mes del aguinaldo** cobra la parte formal sin
+  descuentos ni prima: los descuentos y la prima dependen de aportar en el mes del aguinaldo.
+- **La presentación** agrega las líneas informativas «Remuneración de {mes}» y «Total del
+  semestre», y los meses sin asistencia perfecta van como avisos, con la fecha de cada falta.
+
+**Estado del empleado (§4.2.3).** Decisión abierta del punto 18 de los cambios al SPECS, resuelta
+así: un aguinaldo sin confirmar pasa a la empleada a «Falta liquidación» desde el **15/06** (el de
+junio) y desde el **15/12** (el de diciembre), y lo sigue reclamando hasta que llega el aviso del
+siguiente: el de diciembre no deja de reclamarse el 1° de enero. Las fechas son un criterio de la
+aplicación, más temprano que los plazos legales (30/06; 24/12, que el MTSS adelantó al 20/12 en
+2025). `DIA_AVISO_AGUINALDO` y `ultimoAguinaldoVencido` están en `lib/calculo/estado.ts`; la
+consulta del listado las repite en SQL. No se reclama a quien:
+
+- ingresó en el mes del aguinaldo o después (no tiene meses en el semestre);
+- egresó antes de ese mes (su aguinaldo va en la liquidación final);
+- no aporta en el mes del aguinaldo y tiene apagado `sin_aportes_genera_aguinaldo`: no habría nada
+  que confirmar y el chip quedaría prendido seis meses. Quien aportó antes, dejó de aportar y tiene
+  el campo apagado tampoco se reclama: es una aproximación, no mira los meses uno por uno.
+
+Las mensuales se resuelven antes que el aguinaldo —que las necesita confirmadas—, así que el chip
+lleva primero al mensual que falte. El chip y el enlace de «Falta pagar» ahora distinguen el tipo
+(`tipoDelEstado`): antes un aguinaldo impago llevaba a la pantalla del mensual de ese mes.
+
+**Textos del SPECS que quedan desactualizados** (no se editó el SPECS):
+
+- **§4.2.3:** `falta_liquidacion` no menciona el aguinaldo; el criterio de arriba la extiende.
+- **§7.7:** «pasos 1, 2, 3 y 3.1» → también 3.2 y 1.1; y la asistencia perfecta se lee del snapshot.
+- **§13.3** ya está resuelto.
+

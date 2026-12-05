@@ -856,7 +856,7 @@ alguna de esas tablas.
 ## Funcionalidad pendiente
 
 Los puntos del §13 del SPECS que todavía no están definidos se muestran en pantalla como
-**«funcionalidad no implementada aún»**:
+**«funcionalidad no implementada aún»** (el aguinaldo, §7.7, ya está implementado):
 
 - **Aguinaldo** (§7.7 / §13.3) — falta la fórmula: si la base es el promedio del semestre,
   qué conceptos la integran y si lleva descuentos de BPS. Definido: los pagos adicionales y
