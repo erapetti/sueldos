@@ -17,7 +17,7 @@ import {
   seSuperponen,
   type AsientoLicencia,
 } from '@/lib/calculo/licencias'
-import { repartirConsumos, repartirDiasEnTramos } from '@/lib/calculo/licenciaTramos'
+import { redondearTramos, repartirConsumos, repartirDiasEnTramos } from '@/lib/calculo/licenciaTramos'
 import { lineasDeSalarioVacacional } from '@/lib/calculo/licenciaLineas'
 import {
   agruparDias,
@@ -412,17 +412,24 @@ describe('tramos por año de origen (§4.15.5)', () => {
     expect(r.map((d) => d.anioOrigen)).toEqual([2024, 2024, 2024, 2024, 2025, 2025])
   })
 
-  it('un tramo con decimales parte el día donde termina', () => {
-    const dias = diasHabilesDeLicencia(f('2026-02-02'), f('2026-02-04'), [])
+  it('un tramo con decimales se redondea hacia arriba: el día donde termina es entero suyo', () => {
+    const dias = diasHabilesDeLicencia(f('2026-02-02'), f('2026-02-05'), []) // lunes a jueves
     const r = repartirDiasEnTramos(dias, [
-      { anioOrigen: 2024, dias: D('1.5'), adelantado: false },
-      { anioOrigen: 2025, dias: D('1.5'), adelantado: false },
+      { anioOrigen: 2024, dias: D('1.08'), adelantado: false },
+      { anioOrigen: 2025, dias: D('2.92'), adelantado: false },
     ])
-    expect(r.map((d) => `${d.anioOrigen}:${d.fraccion.toString()}`)).toEqual([
-      '2024:1',
-      '2024:0.5',
-      '2025:0.5',
-      '2025:1',
+    expect(r.map((d) => d.anioOrigen)).toEqual([2024, 2024, 2025, 2025])
+  })
+
+  it('redondearTramos redondea el acumulado y conserva el total', () => {
+    const r = redondearTramos([
+      { anioOrigen: 2024, dias: D('10.5'), adelantado: false },
+      { anioOrigen: 2025, dias: D('0.4'), adelantado: false },
+      { anioOrigen: 2026, dias: D('3.1'), adelantado: false },
+    ])
+    expect(r.map((t) => [t.anioOrigen, t.dias.toString()])).toEqual([
+      [2024, '11'],
+      [2026, '3'],
     ])
   })
 })

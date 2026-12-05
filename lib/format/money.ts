@@ -140,6 +140,16 @@ export function formatearDias(valor: Numerico | null | undefined): string {
   return n.abs().equals(1) ? `${texto} día` : `${texto} días`
 }
 
+/**
+ * Días de licencia para mostrar: **redondeados hacia arriba** (el saldo tiene decimales, 20,8 por
+ * proporcionalidad). Es el mismo redondeo que usa el pago (`redondearTramos`).
+ */
+export function formatearDiasDeLicencia(valor: Numerico | null | undefined): string {
+  if (valor === null || valor === undefined) return ''
+  // `|| 0` evita el «-0» que da el techo de un negativo entre −1 y 0.
+  return formatearDias(d(valor).ceil().toNumber() || 0)
+}
+
 /** `12 días hábiles` / `1 día hábil`. */
 export function formatearDiasHabiles(valor: Numerico | null | undefined): string {
   if (valor === null || valor === undefined) return ''

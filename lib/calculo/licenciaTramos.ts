@@ -151,46 +151,54 @@ export function repartirConsumos(entrada: {
   return { tramosPorAsiento, remanente, saldo }
 }
 
-/** Un día hábil de licencia con su año de origen. `fraccion` es 1, salvo donde un tramo termina a mitad de día. */
+/**
+ * Los días de cada tramo, **redondeados hacia arriba**: el día en que un tramo termina a mitad
+ * de día es entero de ese tramo (el de año más viejo), y el siguiente pierde ese día.
+ *
+ * Es el redondeo del saldo (que se muestra con `Math.ceil`) llevado al pago: lo que se ve en la
+ * pantalla es lo que se valoriza. El redondeo es sobre el acumulado y no tramo a tramo, para que
+ * la suma de los tramos siga siendo la de los días de la licencia.
+ */
+export function redondearTramos(tramos: readonly Tramo[]): Tramo[] {
+  const redondeados: Tramo[] = []
+  let acumulado = new Decimal(0)
+  let yaRedondeado = new Decimal(0)
+  for (const t of tramos) {
+    acumulado = acumulado.plus(t.dias)
+    const hasta = acumulado.ceil()
+    const dias = hasta.minus(yaRedondeado)
+    yaRedondeado = hasta
+    if (dias.greaterThan(0)) redondeados.push({ ...t, dias })
+  }
+  return redondeados
+}
+
+/** Un día hábil de licencia con su año de origen. Cada día es de un solo año. */
 export type DiaDeTramo = {
   fecha: Date
   anioOrigen: number
-  fraccion: Decimal
   adelantado: boolean
 }
 
 /**
  * §4.15.5 — «dentro de una licencia, los primeros días corridos son los del tramo más viejo»:
- * reparte los días hábiles de la licencia, en orden, entre sus tramos.
- *
- * Los tramos pueden tener decimales (un `AJUSTE` de 10,08 días): el día donde uno termina se
- * parte entre los dos años, con `fraccion` que suma 1 entre las dos partes.
+ * reparte los días hábiles de la licencia, en orden, entre sus tramos (redondeados hacia arriba,
+ * ver `redondearTramos`).
  */
 export function repartirDiasEnTramos(
   diasHabiles: readonly Date[],
   tramos: readonly Tramo[],
 ): DiaDeTramo[] {
   const resultado: DiaDeTramo[] = []
-  const pendientes = tramos.map((t) => ({ ...t }))
+  const pendientes = redondearTramos(tramos)
   let actual = 0
 
   for (const fecha of diasHabiles) {
-    let libreDelDia = new Decimal(1)
-    while (libreDelDia.greaterThan(0) && actual < pendientes.length) {
-      const tramo = pendientes[actual]!
-      const toma = Decimal.min(tramo.dias, libreDelDia)
-      if (toma.greaterThan(0)) {
-        resultado.push({
-          fecha,
-          anioOrigen: tramo.anioOrigen,
-          fraccion: toma,
-          adelantado: tramo.adelantado,
-        })
-      }
-      tramo.dias = tramo.dias.minus(toma)
-      libreDelDia = libreDelDia.minus(toma)
-      if (tramo.dias.lessThanOrEqualTo(0)) actual += 1
-    }
+    while (actual < pendientes.length && pendientes[actual]!.dias.lessThanOrEqualTo(0)) actual += 1
+    const tramo = pendientes[actual]
+    if (!tramo) break
+    resultado.push({ fecha, anioOrigen: tramo.anioOrigen, adelantado: tramo.adelantado })
+    tramo.dias = tramo.dias.minus(1)
   }
   return resultado
 }

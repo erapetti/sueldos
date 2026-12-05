@@ -370,6 +370,18 @@ export const registrarLicencia = z
     path: ['fechaHasta'],
   })
 
+/** §4.15.1 — ajuste manual del saldo: días con signo (hasta dos decimales) y concepto obligatorio. */
+export const ajusteLicencia = z.object({
+  empleadoId: idUuid,
+  dias: z
+    .string()
+    .trim()
+    .regex(/^[+-]?\d{1,4}([.,]\d{1,2})?$/, 'Días inválidos')
+    .transform((v) => v.replace(',', '.')),
+  fecha: fechaISO,
+  concepto: z.string().trim().min(1, 'El concepto es obligatorio').max(255),
+})
+
 // ── §7.6 liquidación ─────────────────────────────────────────────────────────
 
 export const confirmarLiquidacion = z.object({

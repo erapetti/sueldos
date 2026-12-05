@@ -27,7 +27,11 @@ import {
   MENSAJE_FUERA_DEL_VINCULO,
   fechaEnElVinculo,
 } from '@/lib/validacion/vinculo'
-import { idUuid, registrarLicencia as esquemaLicencia } from '@/lib/validacion/esquemas'
+import {
+  ajusteLicencia as esquemaAjusteLicencia,
+  idUuid,
+  registrarLicencia as esquemaLicencia,
+} from '@/lib/validacion/esquemas'
 import { fechaHastaPorDias, seSuperponen } from '@/lib/calculo/licencias'
 import { resumirLicencia } from '@/lib/calculo/licenciaResumen'
 import { lineasDeSalarioVacacional } from '@/lib/calculo/licenciaLineas'
@@ -317,28 +321,33 @@ export async function borrarLicencia(licenciaId: string) {
   })
 }
 
-/** §4.15.1 — ajuste manual del saldo de días. */
-export async function ajustarSaldoLicencia(
-  empleadoId: string,
-  dias: string,
-  concepto: string,
-) {
+/**
+ * §4.15.1 — ajuste manual del saldo de días: positivo suma (al haber), negativo resta (al debe).
+ * Con `fecha` se cargan saldos de años anteriores: un `AJUSTE` al haber cuenta como generado en el
+ * año anterior al de su fecha (§4.15.5). Sin ella, es de hoy.
+ */
+export async function ajustarSaldoLicencia(entrada: unknown) {
   return ejecutar('licencias.ajustar', async (log) => {
-    const { usuario, empleado } = await exigirEdicion(empleadoId)
+    const datos = validar(esquemaAjusteLicencia, entrada)
+    const { usuario, empleado } = await exigirEdicion(datos.empleadoId)
     log({ usuarioId: usuario.id, entidad: 'licencia_movimiento', entidadId: empleado.id })
 
-    const cantidad = new Decimal(dias.replace(',', '.'))
-    if (cantidad.isZero()) throw new ErrorNegocio('El ajuste no puede ser de cero días.')
-    if (!concepto.trim()) throw new ErrorNegocio('El concepto es obligatorio.')
+    const cantidad = new Decimal(datos.dias)
+    if (cantidad.isZero()) throw new ErrorNegocio('El ajuste no puede ser de cero días.', { dias: 'No puede ser cero' })
+
+    const fecha = parseFechaISO(datos.fecha)
+    if (fecha.getTime() > hoy().getTime()) {
+      throw new ErrorNegocio('La fecha del ajuste no puede ser futura.', { fecha: 'No puede ser futura' })
+    }
 
     await prisma.licenciaMovimiento.create({
       data: {
         empleadoId: empleado.id,
-        fecha: hoy(),
+        fecha,
         tipo: 'AJUSTE',
         debe: cantidad.isNegative() ? aColumnaCantidad(cantidad.abs()) : '0',
         haber: cantidad.isNegative() ? '0' : aColumnaCantidad(cantidad),
-        concepto: concepto.trim(),
+        concepto: datos.concepto,
         creadoPor: usuario.id,
         modificadoPor: usuario.id,
       },

@@ -26,6 +26,7 @@ import {
 } from '@/lib/calculo/licencias'
 import {
   repartirConsumos,
+  redondearTramos,
   repartirDiasEnTramos,
   type DiaDeTramo,
   type Tramo,
@@ -330,7 +331,7 @@ export async function evaluarLicencia(
     referencia: fechaDesde,
     asientos: [...asientos, nueva],
   })
-  const tramos = consumo.tramosPorAsiento.get(nueva.id) ?? []
+  const tramos = redondearTramos(consumo.tramosPorAsiento.get(nueva.id) ?? [])
   const dias = repartirDiasEnTramos(diasHabiles, tramos)
 
   const valoresDe = valoresPorDia(series)

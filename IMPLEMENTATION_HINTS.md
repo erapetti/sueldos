@@ -1709,6 +1709,24 @@ favor).
   opcional: ver §1.19.
 - **El año en generación** se muestra con los días que generaría al cierre (31/12 o egreso), no
   con lo devengado a hoy.
+- **Los días de licencia se redondean hacia arriba, en pantalla y en el pago** (06/12/2026). La
+  generación proporcional da decimales (20,8 días) y un `AJUSTE` puede traer 10,08. No encontré
+  una regla oficial del MTSS ni del BPS sobre cómo redondear las fracciones, así que se tomó el
+  techo, que favorece a la empleada. `formatearDiasDeLicencia` redondea lo que se muestra (saldo,
+  consumidos, generados, en generación, tramos); el libro sigue guardando y arrastrando los
+  decimales. Para el pago, `redondearTramos` redondea el **acumulado** de los tramos: el día en
+  que un año de origen termina a mitad de día es entero de ese año y el siguiente lo pierde, de
+  modo que cada día es de un solo año de origen y la suma de los tramos sigue siendo la de los
+  días de la licencia. Reemplaza al reparto en fracciones de día de `repartirDiasEnTramos`.
+- **Ajuste manual del saldo** (§13.5): pantalla `/empleados/[id]/licencias/ajuste`, a la que se va
+  con el chip «Ajustar saldo» junto al saldo. Días con signo (hasta dos decimales), fecha (no
+  futura; por defecto hoy) y concepto obligatorio. La fecha importa porque un `AJUSTE` a favor
+  cuenta como generado en el año anterior al de su fecha: es por donde se cargan los saldos
+  iniciales por año.
+- **El diálogo de licencia abre con el saldo cargado**: desde hoy, cantidad de días hábiles igual
+  al saldo redondeado y la fecha hasta que les corresponde. Las tres se mantienen sincronizadas:
+  cambiar la cantidad corre el fin, cambiar el inicio corre el fin manteniendo la cantidad, y
+  cambiar el fin recalcula la cantidad.
 
 **Migración `20261205000000_licencia_por_anio_civil`.** Borra los asientos `GENERACION_ANUAL` (se
 derivan de las fechas), la columna `anio_aniversario`, su único y su CHECK, y quita el valor del

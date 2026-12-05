@@ -18,7 +18,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Trash2 } from 'lucide-react'
+import Link from 'next/link'
+import { SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DialogoDeAccion } from '@/components/dominio/DialogoDeAccion'
 import { useAccion } from '@/hooks/useAccion'
@@ -34,7 +36,7 @@ import {
   type ColumnaListado,
 } from '@/components/dominio/ListadoDeMovimientos'
 import { cn } from '@/lib/utils'
-import { formatearDias, formatearImporte } from '@/lib/format/money'
+import { formatearDias, formatearDiasDeLicencia, formatearImporte } from '@/lib/format/money'
 import type { FilaLicencia, LibroDeLicencia } from '@/lib/consultas/movimientos'
 
 /**
@@ -88,7 +90,7 @@ function BorrarLicencia({ fila }: { fila: FilaLicencia }) {
 
 /** Los días de una columna del libro: en blanco cuando ese asiento no mueve ese lado. */
 function dias(valor: string): string {
-  return Number(valor) > 0 ? formatearDias(valor) : ''
+  return Number(valor) > 0 ? formatearDiasDeLicencia(valor) : ''
 }
 
 export function ListaLicencias({
@@ -117,7 +119,7 @@ export function ListaLicencias({
       numerica: true,
       celda: (f) => (
         <span className={Number(f.saldoAcumulado) < 0 ? 'text-destructive' : undefined}>
-          {formatearDias(f.saldoAcumulado)}
+          {formatearDiasDeLicencia(f.saldoAcumulado)}
         </span>
       ),
     },
@@ -162,8 +164,16 @@ export function ListaLicencias({
                 Number(libro.saldoDias) < 0 && 'text-destructive',
               )}
             >
-              {formatearDias(libro.saldoDias)}
+              {formatearDiasDeLicencia(libro.saldoDias)}
             </span>
+            {empleada.soloLectura ? null : (
+              <Badge asChild variant="outline">
+                <Link href={`/empleados/${empleada.id}/licencias/ajuste`}>
+                  <SlidersHorizontal aria-hidden />
+                  Ajustar saldo
+                </Link>
+              </Badge>
+            )}
           </div>
         }
         columnas={columnas}
@@ -173,7 +183,7 @@ export function ListaLicencias({
 
       {libro.enGeneracion ? (
         <p className="text-sm text-muted-foreground">
-          En generación en {libro.enGeneracion.anio}: {formatearDias(libro.enGeneracion.dias)} (
+          En generación en {libro.enGeneracion.anio}: {formatearDiasDeLicencia(libro.enGeneracion.dias)} (
           {libro.enGeneracion.diasConVinculo} días de vínculo). Se suman al saldo cuando cierra el
           año.
         </p>
@@ -185,6 +195,7 @@ export function ListaLicencias({
         empleadoId={empleada.id}
         alias={empleada.alias}
         vinculo={empleada.vinculo}
+        saldoDias={libro.saldoDias}
       />
     </MarcoDeMovimientos>
   )

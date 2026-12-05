@@ -6,7 +6,7 @@
  * Muestra en vivo los días hábiles con su desglose (§4.15.3), el saldo de días antes y
  * después, y el salario vacacional que se va a generar con su cálculo a la vista.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Input } from '@/components/ui/input'
@@ -21,6 +21,7 @@ import { MINIMO_DIAS_FRACCIONADA, type ResumenDeLicencia } from '@/lib/calculo/l
 import { aISO, formatearFecha, hoy, parseFechaISO } from '@/lib/format/dates'
 import {
   formatearDias,
+  formatearDiasDeLicencia,
   formatearDiasHabiles,
   formatearImporte,
   formatearNumero,
@@ -30,7 +31,7 @@ import {
  * El cuerpo se monta solo mientras el diálogo está abierto: así el formulario arranca limpio
  * en cada apertura, sin un efecto que lo resetee.
  */
-export function DialogoLicencia(props: DialogoNovedadProps) {
+export function DialogoLicencia(props: DialogoNovedadProps & { saldoDias: string }) {
   return props.abierto ? <Cuerpo {...props} /> : null
 }
 
@@ -42,16 +43,37 @@ function Aviso({ children }: { children: React.ReactNode }) {
   )
 }
 
-function Cuerpo({ onCerrar, empleadoId, alias, vinculo }: DialogoNovedadProps) {
+function Cuerpo({
+  onCerrar,
+  empleadoId,
+  alias,
+  vinculo,
+  saldoDias,
+}: DialogoNovedadProps & { saldoDias: string }) {
   const router = useRouter()
   const { ejecutar, enviando, campos } = useAccion<{ licenciaId: string }>()
 
+  /**
+   * Se abre con la licencia que gasta todo el saldo (redondeado hacia arriba, como se muestra):
+   * desde hoy, esa cantidad de días hábiles y la fecha hasta que les corresponde. Sin saldo a
+   * favor arranca de hoy a hoy y la cantidad sale de las fechas.
+   */
+  const diasIniciales = Math.max(0, Math.ceil(Number(saldoDias)) || 0)
+
   const [desde, setDesde] = useState<string | null>(aISO(hoy()))
-  const [hasta, setHasta] = useState<string | null>(aISO(hoy()))
-  const [cantidad, setCantidad] = useState('')
+  const [hasta, setHasta] = useState<string | null>(diasIniciales > 0 ? null : aISO(hoy()))
+  /** Lo que se tipeó en «cantidad de días»; `null` si la cantidad sale de las fechas. */
+  const [escrita, setEscrita] = useState<string | null>(
+    diasIniciales > 0 ? String(diasIniciales) : null,
+  )
   const [nota, setNota] = useState('')
   const [previa, setPrevia] = useState<ResumenDeLicencia | null>(null)
   const [errorPrevia, setErrorPrevia] = useState<string | null>(null)
+  /** Cuenta las propuestas de fecha hasta: solo vale la última, aunque lleguen desordenadas. */
+  const propuesta = useRef(0)
+
+  // La cantidad es la que se tipeó o, si se tocaron las fechas, los días hábiles del período.
+  const cantidad = escrita ?? (previa ? String(Number(previa.diasHabiles)) : '')
 
   // El cálculo se hace en el servidor porque depende de los feriados, de las series y de las
   // horas extras de años anteriores. El setState va en el callback, no en el cuerpo del efecto.
@@ -74,16 +96,53 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo }: DialogoNovedadProps) {
     }
   }, [desde, hasta, empleadoId])
 
-  /** §4.15.3 — la cantidad de días propone la fecha hasta, contando desde la fecha desde. */
-  async function cambiarCantidad(texto: string) {
-    setCantidad(texto)
-    const n = Number(texto)
-    if (!desde || !Number.isInteger(n) || n < 1) return
-    const r = await proponerFechaHasta(empleadoId, desde, n)
-    if (r.ok) setHasta(r.datos.fechaHasta)
+  // La fecha hasta inicial: la de `diasIniciales` días hábiles contados desde hoy.
+  useEffect(() => {
+    if (diasIniciales < 1) return
+    const mia = ++propuesta.current
+    const inicio = aISO(hoy())
+    proponerFechaHasta(empleadoId, inicio, diasIniciales).then((r) => {
+      if (mia !== propuesta.current) return
+      setHasta(r.ok ? r.datos.fechaHasta : inicio)
+    })
+  }, [empleadoId, diasIniciales])
+
+  /** §4.15.3 — la cantidad de días fija la fecha hasta, contando desde la fecha desde. */
+  async function proponerHasta(inicio: string, n: number) {
+    const mia = ++propuesta.current
+    const r = await proponerFechaHasta(empleadoId, inicio, n)
+    if (r.ok && mia === propuesta.current) setHasta(r.datos.fechaHasta)
   }
 
-  const saldoQuedaNegativo = previa ? Number(previa.saldoDespues) < 0 : false
+  function cambiarCantidad(texto: string) {
+    setEscrita(texto)
+    const n = Number(texto)
+    if (desde && Number.isInteger(n) && n >= 1) void proponerHasta(desde, n)
+  }
+
+  /** Cambiar el inicio corre el fin, manteniendo la cantidad de días. */
+  function cambiarDesde(f: string | null) {
+    setDesde(f)
+    if (!f) return
+    const n = Number(cantidad)
+    if (Number.isInteger(n) && n >= 1) {
+      setEscrita(String(n))
+      void proponerHasta(f, n)
+    } else {
+      propuesta.current += 1
+      setEscrita(null)
+      setHasta(f)
+    }
+  }
+
+  /** Cambiar el fin recalcula la cantidad: sale de los días hábiles del período. */
+  function cambiarHasta(f: string | null) {
+    propuesta.current += 1
+    setHasta(f)
+    setEscrita(null)
+  }
+
+  const saldoQuedaNegativo = previa ? Math.ceil(Number(previa.saldoDespues)) < 0 : false
   const v = previa?.vacacional ?? null
 
   function guardar() {
@@ -120,10 +179,7 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo }: DialogoNovedadProps) {
             <SelectorFecha
               id="licencia-desde"
               valor={desde}
-              onChange={(f) => {
-                setDesde(f)
-                setCantidad('')
-              }}
+              onChange={cambiarDesde}
               minimo={vinculo.fechaIngreso}
               maximo={vinculo.fechaEgreso}
               disabled={enviando}
@@ -139,10 +195,7 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo }: DialogoNovedadProps) {
             <SelectorFecha
               id="licencia-hasta"
               valor={hasta}
-              onChange={(f) => {
-                setHasta(f)
-                setCantidad('')
-              }}
+              onChange={cambiarHasta}
               minimo={desde ?? vinculo.fechaIngreso}
               maximo={vinculo.fechaEgreso}
               disabled={enviando}
@@ -154,14 +207,13 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo }: DialogoNovedadProps) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="licencia-dias">O cantidad de días</Label>
+            <Label htmlFor="licencia-dias">Cantidad de días hábiles</Label>
             <Input
               id="licencia-dias"
               inputMode="numeric"
               value={cantidad}
-              onChange={(e) => void cambiarCantidad(e.target.value)}
+              onChange={(e) => cambiarCantidad(e.target.value)}
               disabled={enviando}
-              placeholder="20"
             />
           </div>
         </div>
@@ -194,14 +246,14 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo }: DialogoNovedadProps) {
             ) : null}
 
             <p className="text-muted-foreground">
-              Saldo de licencia: {formatearDias(previa.saldoAntes)} →{' '}
+              Saldo de licencia: {formatearDiasDeLicencia(previa.saldoAntes)} →{' '}
               <span className={saldoQuedaNegativo ? 'font-medium text-destructive' : 'font-medium'}>
-                {formatearDias(previa.saldoDespues)}
+                {formatearDiasDeLicencia(previa.saldoDespues)}
               </span>
             </p>
 
             {saldoQuedaNegativo ? (
-              <Aviso>El saldo de licencia queda en −{Math.abs(Number(previa.saldoDespues))} días. Se puede guardar igual.</Aviso>
+              <Aviso>El saldo de licencia queda en {formatearDiasDeLicencia(previa.saldoDespues)}. Se puede guardar igual.</Aviso>
             ) : null}
 
             {/* §4.15.5 — de qué año son los días, y qué horas extras promedio trae cada año. */}
@@ -210,7 +262,7 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo }: DialogoNovedadProps) {
               <ul className="mt-1 text-muted-foreground">
                 {previa.tramos.map((t) => (
                   <li key={t.anioOrigen}>
-                    {t.anioOrigen}: {formatearDias(t.dias)}
+                    {t.anioOrigen}: {formatearDiasDeLicencia(t.dias)}
                     {t.adelantado ? ' (licencia adelantada)' : ''}
                     {Number(t.horasMensuales) > 0
                       ? ` — promedio ${formatearNumero(t.horasMensuales)} h extras por mes`

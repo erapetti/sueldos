@@ -206,7 +206,7 @@ export type GrupoDeDias = {
   conceptosBps: readonly ConceptoBpsResuelto[]
   valorHora: Decimal
   valorHoraNegro: Decimal | null
-  /** Suma de fracciones: normalmente un entero. */
+  /** Siempre un entero: cada día es de un solo año de origen. */
   dias: Decimal
   desde: Date
   hasta: Date
@@ -233,7 +233,7 @@ export function agruparDias(
     ].join('|')
     const previo = grupos.get(clave)
     if (previo) {
-      previo.dias = previo.dias.plus(dia.fraccion)
+      previo.dias = previo.dias.plus(1)
       if (dia.fecha.getTime() > previo.hasta.getTime()) previo.hasta = dia.fecha
       if (dia.fecha.getTime() < previo.desde.getTime()) previo.desde = dia.fecha
     } else {
@@ -244,7 +244,7 @@ export function agruparDias(
         conceptosBps: v.conceptosBps,
         valorHora: v.valorHora,
         valorHoraNegro: v.valorHoraNegro,
-        dias: dia.fraccion,
+        dias: new Decimal(1),
         desde: dia.fecha,
         hasta: dia.fecha,
       })
