@@ -23,8 +23,10 @@ import {
   type ResultadoAguinaldo,
 } from '@/lib/calculo/aguinaldo'
 import { ErrorDatosFaltantes } from '@/lib/calculo/errores'
+import { vigenteEn } from '@/lib/calculo/series'
+import { generaAguinaldoInformal } from '@/lib/calculo/switchesDeAporte'
 import { CODIGOS } from '@/lib/calculo/tipos'
-import { aPeriodoISO, formatearPeriodo, parseFechaISO, primerDiaDelMes } from '@/lib/format/dates'
+import { aISO, aPeriodoISO, formatearPeriodo, parseFechaISO, primerDiaDelMes } from '@/lib/format/dates'
 import { previasDelPeriodo, type PreviasDelPeriodo } from './previas'
 
 /** Lo poco que se le pide al snapshot de una mensual: JSON sin tipo, se lee a la defensiva. */
@@ -45,11 +47,25 @@ export async function armarMesesDelAguinaldo(entrada: {
   semestre: { desde: Date; hasta: Date }
   fechaIngreso: Date
   fechaEgreso: Date | null
-  /** `sin_aportes_genera_aguinaldo` del empleado (§4.2). */
-  generaInformal: boolean
-}): Promise<MesDelAguinaldo[]> {
+}): Promise<{ meses: MesDelAguinaldo[]; mesesConAguinaldoInformal: Date[] }> {
   const periodos = mesesDelSemestre(entrada.semestre, entrada.fechaIngreso, entrada.fechaEgreso)
-  if (periodos.length === 0) return []
+  if (periodos.length === 0) return { meses: [], mesesConAguinaldoInformal: [] }
+
+  /*
+    §7.7 — `sin_aportes_genera_aguinaldo` es un valor de la serie del aporte: cada mes del semestre
+    usa el que regía entonces, no el de hoy.
+  */
+  const aportes = await prisma.empleadoAporteBps.findMany({ where: { empleadoId: entrada.empleadoId } })
+  const sinAporte = periodos.filter((p) => !vigenteEn(aportes, p))
+  if (sinAporte.length > 0) {
+    throw new ErrorDatosFaltantes(
+      sinAporte.map((p) => ({
+        codigo: 'APORTE_BPS' as const,
+        mensaje: `No hay aporte a BPS vigente para ${formatearPeriodo(p)}`,
+        destino: 'salario',
+      })),
+    )
+  }
 
   const mensuales = await prisma.liquidacion.findMany({
     where: {
@@ -77,7 +93,8 @@ export async function armarMesesDelAguinaldo(entrada: {
     )
   }
 
-  return periodos.map((periodo) => {
+  const mesesConAguinaldoInformal: Date[] = []
+  const meses = periodos.map((periodo) => {
     const mensual = ultimaDeCadaMes.get(periodo.getTime())!
     const lineas = mensual.lineas.map((l) => ({
       tabla: l.tabla,
@@ -92,21 +109,27 @@ export async function armarMesesDelAguinaldo(entrada: {
       snapshot.entrada?.aporteBps?.aportaBps ??
       lineas.some((l) => l.codigo === CODIGOS.MATERIA_GRAVADA)
 
+    const generaInformal = generaAguinaldoInformal(vigenteEn(aportes, periodo)!)
+    if (generaInformal) mesesConAguinaldoInformal.push(periodo)
+
     return {
       periodo,
-      ...remuneracionDelMes(lineas, { aportaba, generaInformal: entrada.generaInformal }),
+      ...remuneracionDelMes(lineas, { aportaba, generaInformal }),
       // §7.7 — solo las faltas con y sin aviso le quitan la asistencia perfecta al mes.
       faltasQueQuitanAsistencia: (snapshot.entrada?.faltas ?? [])
         .filter((f) => f.fecha && (f.causal === 'CON_AVISO' || f.causal === 'SIN_AVISO'))
         .map((f) => parseFechaISO(f.fecha!.slice(0, 10))),
     }
   })
+  return { meses, mesesConAguinaldoInformal }
 }
 
 export type ContextoAguinaldo = PreviasDelPeriodo & {
   entrada: EntradaAguinaldo
-  /** El valor del campo con que se calculó: queda en el snapshot (§4.14, caso 81). */
+  /** Algún mes del semestre sumó la parte informal: queda en el snapshot (§4.14, caso 81). */
   sinAportesGeneraAguinaldo: boolean
+  /** Los meses (`AAAA-MM-DD`) con el switch encendido cuando se calculó, para reimprimir igual. */
+  mesesConAguinaldoInformal: string[]
 }
 
 /** El aguinaldo de `periodo` (1/6 o 1/12) con los datos de hoy. */
@@ -138,17 +161,17 @@ export async function armarContextoAguinaldo(
     ])
   }
 
-  const meses = await armarMesesDelAguinaldo({
+  const { meses, mesesConAguinaldoInformal } = await armarMesesDelAguinaldo({
     empleadoId,
     semestre: semestreDelAguinaldo(desde),
     fechaIngreso: empleado.fechaIngreso,
     fechaEgreso: empleado.fechaEgreso,
-    generaInformal: empleado.sinAportesGeneraAguinaldo,
   })
 
   return {
     ...previas,
-    sinAportesGeneraAguinaldo: empleado.sinAportesGeneraAguinaldo,
+    sinAportesGeneraAguinaldo: mesesConAguinaldoInformal.length > 0,
+    mesesConAguinaldoInformal: mesesConAguinaldoInformal.map(aISO),
     entrada: {
       periodo: desde,
       meses,

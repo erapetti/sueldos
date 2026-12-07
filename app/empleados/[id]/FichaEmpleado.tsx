@@ -11,6 +11,10 @@ import { FormularioSeries } from './FormularioSeries'
 import { MovimientosEmpleado } from '@/components/dominio/MovimientosEmpleado'
 import { ItemSubmenu, SubmenuSeccion } from '@/components/dominio/SubmenuSeccion'
 import { FormularioDatos } from './FormularioDatos'
+import { CardDeAportes, type AporteBps } from './CardDeAportes'
+import { ItemDeSerie } from '@/components/dominio/ItemDeSerie'
+import { Switch } from '@/components/ui/switch'
+import { mesEnCursoISO, vigenteA } from '@/lib/series/vigencia'
 import { PanelCompartir } from './PanelCompartir'
 import { formatearImporte, formatearImporteEntero, todosEnteros } from '@/lib/format/money'
 import { NOMBRES_DIAS_CORTOS, formatearPeriodo, parseFechaISO } from '@/lib/format/dates'
@@ -39,15 +43,6 @@ type ValorHoraNegro = {
   origen: string
 }
 
-type AporteBps = {
-  id: string
-  fechaVigencia: string
-  fechaVigenciaISO: string
-  aportaBps: boolean
-  seguroSalud: string | null
-  seguroSaludDescripcion: string | null
-}
-
 type CobraBoletos = {
   id: string
   fechaVigencia: string
@@ -66,6 +61,8 @@ type Regimen = {
 export type FichaProps = {
   empleadoId: string
   seccionInicial: string
+  /** El ítem de «Salario» que llega desplegado (`?item=`), p. ej. `aportes` desde el diálogo de licencia. */
+  itemInicial?: string
   soloLectura: boolean
   esDueno: boolean
   comoAdministrador: boolean
@@ -82,9 +79,6 @@ export type FichaProps = {
     celular: string | null
     direccion: string | null
     cedula: string | null
-    licenciaIncluyeHorasExtrasSinBps: boolean
-    sinAportesGeneraSalarioVacacional: boolean
-    sinAportesGeneraAguinaldo: boolean
     activo: boolean
     visible: boolean
   }
@@ -170,6 +164,11 @@ export function FichaEmpleado(props: FichaProps) {
     : 'w-[calc(14ch+1rem)]'
   const anchoDeFecha = 'w-[calc(10ch+1rem)]'
 
+  const mesEnCurso = mesEnCursoISO()
+  const salarioActual = vigenteA(props.salarios, mesEnCurso)
+  const valorHoraActual = vigenteA(props.valoresHoraNegro, mesEnCurso)
+  const cobraBoletosActual = vigenteA(props.cobraBoletos, mesEnCurso)
+
   const columnasDeSalarios: Columna<Salario>[] = [
     { clave: 'vigencia', etiqueta: 'Vigente desde', className: 'tabular', celda: (s) => s.fechaVigencia },
     { clave: 'salario', etiqueta: 'Salario', numerica: true, celda: (s) => formatearImporte(s.salario) },
@@ -186,17 +185,6 @@ export function FichaEmpleado(props: FichaProps) {
   const columnasDeValorHora: Columna<ValorHoraNegro>[] = [
     { clave: 'vigencia', etiqueta: 'Vigente desde', className: 'tabular', celda: (v) => v.fechaVigencia },
     { clave: 'valor', etiqueta: 'Valor', numerica: true, celda: (v) => formatearImporte(v.valor) },
-    {
-      clave: 'referencia',
-      etiqueta: 'Valor hora calculado',
-      numerica: true,
-      className: 'text-muted-foreground',
-      // El valor hora calculado vigente a esa fecha, como referencia.
-      celda: (v) => {
-        const referencia = props.salarios.find((s) => s.fechaVigenciaISO <= v.fechaVigenciaISO)
-        return referencia ? formatearImporte(referencia.valorHora) : '—'
-      },
-    },
     {
       clave: 'origen',
       etiqueta: 'Origen',
@@ -215,42 +203,6 @@ export function FichaEmpleado(props: FichaProps) {
           {c.cobraBoletos ? 'Sí' : 'No'}
         </Badge>
       ),
-    },
-  ]
-
-  const columnasDeAporteBps: Columna<AporteBps>[] = [
-    { clave: 'vigencia', etiqueta: 'Vigente desde', className: 'tabular', celda: (a) => a.fechaVigencia },
-    {
-      clave: 'aporta',
-      etiqueta: 'Aporta BPS',
-      celda: (a) => (
-        <Badge variant={a.aportaBps ? 'secondary' : 'outline'}>{a.aportaBps ? 'Sí' : 'No'}</Badge>
-      ),
-    },
-    {
-      clave: 'seguro',
-      etiqueta: 'Seguro de salud',
-      /*
-        El texto del Anexo A y no el código: «15» no le dice nada a nadie. El código queda en
-        el `title`, que es donde sirve —para cotejar contra una planilla del BPS— sin ocupar
-        la columna.
-
-        Los textos del Anexo A pasan los 200 caracteres, así que esta columna es la única de
-        la ficha que envuelve: con `whitespace-nowrap` la tabla se iría de ancho. El mínimo es
-        para el teléfono, donde sin él la columna se comprime a un hilo de 130 px y el texto
-        cae en veinte renglones; con el mínimo, la tabla scrollea de costado como el resto.
-      */
-      className: 'min-w-[18rem] whitespace-normal',
-      celda: (a) =>
-        a.seguroSalud ? (
-          <span title={`Código ${a.seguroSalud}`}>
-            {/* Un código que no está en el Anexo A no tiene texto: se muestra pelado. */}
-            {a.seguroSaludDescripcion ?? a.seguroSalud}
-          </span>
-        ) : (
-          // Sin aporte el seguro no tiene efecto, y el registro lo guarda en null.
-          '—'
-        ),
     },
   ]
 
@@ -367,82 +319,91 @@ export function FichaEmpleado(props: FichaProps) {
         ) : null}
 
         {/* 2 — Salario */}
+        {/*
+          Cada ítem muestra lo que rige hoy y un caret que despliega su detalle. No es un acordeón:
+          se pueden tener abiertos varios a la vez.
+        */}
         {seccion === 'salario' ? (
-          <div className="space-y-6">
-          <section className="space-y-3">
-            <h2 className="text-[20px]">Salario y horas semanales</h2>
-            <Tabla columnas={columnasDeSalarios} filas={props.salarios} />
+          <div className="space-y-4">
+            <ItemDeSerie
+              titulo="Salario y horas semanales"
+              abiertoInicial={props.itemInicial === 'salario'}
+              valorActual={
+                salarioActual ? (
+                  <>
+                    Salario: {formatearImporte(salarioActual.salario)} por {salarioActual.horasSemanales}{' '}
+                    horas semanales, con valor hora {formatearImporte(salarioActual.valorHora)}
+                  </>
+                ) : (
+                  'Sin salario cargado'
+                )
+              }
+            >
+              <Tabla columnas={columnasDeSalarios} filas={props.salarios} />
 
-            {!props.soloLectura ? (
-              <FormularioSeries
-                tipo="SALARIO"
-                empleadoId={props.empleadoId}
-                onGuardado={() => router.refresh()}
-              />
-            ) : null}
-          </section>
+              {!props.soloLectura ? (
+                <FormularioSeries
+                  tipo="SALARIO"
+                  empleadoId={props.empleadoId}
+                  onGuardado={() => router.refresh()}
+                />
+              ) : null}
+            </ItemDeSerie>
 
-          <section className="space-y-3">
-            <h2 className="text-[20px]">Valor hora sin aportes</h2>
-            <p className="text-sm text-muted-foreground">
-              Con el que se pagan las horas extras sin descuento de BPS (§4.3.1).
-            </p>
-            <Tabla columnas={columnasDeValorHora} filas={props.valoresHoraNegro} />
+            <ItemDeSerie
+              titulo="Valor hora sin aportes"
+              abiertoInicial={props.itemInicial === 'valor-hora'}
+              descripcion="Con el que se pagan las horas extras sin descuento de BPS (§4.3.1)."
+              valorActual={
+                valorHoraActual ? `Valor hora ${formatearImporte(valorHoraActual.valor)}` : 'Sin valor cargado'
+              }
+            >
+              <Tabla columnas={columnasDeValorHora} filas={props.valoresHoraNegro} />
 
-            {!props.soloLectura ? (
-              <FormularioSeries
-                tipo="VALOR_HORA_NEGRO"
-                empleadoId={props.empleadoId}
-                onGuardado={() => router.refresh()}
-              />
-            ) : null}
-          </section>
+              {!props.soloLectura ? (
+                <FormularioSeries
+                  tipo="VALOR_HORA_NEGRO"
+                  empleadoId={props.empleadoId}
+                  onGuardado={() => router.refresh()}
+                />
+              ) : null}
+            </ItemDeSerie>
 
-          {/*
-            §4.4.1 — el aporte a BPS también es una serie: cambiarlo rige desde un mes y no
-            hacia atrás, así que recalcular un período viejo sigue dando lo que dio.
-          */}
-          <section className="space-y-3">
-            <h2 className="text-[20px]">Aporte a BPS</h2>
-            <p className="text-sm text-muted-foreground">
-              Decide si la liquidación lleva descuentos de BPS y en qué libro de la cuenta
-              corriente cae (§4.9). El seguro de salud viaja en el mismo registro: solo tiene
-              efecto si se aporta.
-            </p>
-            <Tabla columnas={columnasDeAporteBps} filas={props.aportesBps} />
+            {/*
+              §6.4 — «cobra boletos» es una serie por el mismo motivo que el aporte: cambiarlo rige
+              desde un mes y no hacia atrás.
+            */}
+            <ItemDeSerie
+              titulo="Cobra boletos"
+              abiertoInicial={props.itemInicial === 'boletos'}
+              descripcion="Decide si la liquidación lleva la línea de boletos del mes (§6.4). El valor del boleto no es de la empleada: es el parámetro de administración de «Costo boletos» (§7.9)."
+              valorActual={
+                cobraBoletosActual ? (
+                  <Switch checked={cobraBoletosActual.cobraBoletos} disabled aria-label="Cobra boletos" aria-readonly />
+                ) : (
+                  'Sin registro'
+                )
+              }
+            >
+              <Tabla columnas={columnasDeCobraBoletos} filas={props.cobraBoletos} />
 
-            {!props.soloLectura ? (
-              <FormularioSeries
-                tipo="APORTE_BPS"
-                empleadoId={props.empleadoId}
-                regimenes={props.regimenes}
-                onGuardado={() => router.refresh()}
-              />
-            ) : null}
-          </section>
+              {!props.soloLectura ? (
+                <FormularioSeries
+                  tipo="COBRA_BOLETOS"
+                  empleadoId={props.empleadoId}
+                  onGuardado={() => router.refresh()}
+                />
+              ) : null}
+            </ItemDeSerie>
 
-          {/*
-            §6.4 — «cobra boletos» es una serie por el mismo motivo que el aporte, y vive acá
-            —y no en «Generales»— por decisión del dueño del proyecto: las cuatro cosas que se
-            registran con vigencia se leen juntas.
-          */}
-          <section className="space-y-3">
-            <h2 className="text-[20px]">Cobra boletos</h2>
-            <p className="text-sm text-muted-foreground">
-              Decide si la liquidación lleva la línea de boletos del mes (§6.4). El valor del
-              boleto no es de la empleada: es el parámetro de administración de «Costo boletos»
-              (§7.9).
-            </p>
-            <Tabla columnas={columnasDeCobraBoletos} filas={props.cobraBoletos} />
-
-            {!props.soloLectura ? (
-              <FormularioSeries
-                tipo="COBRA_BOLETOS"
-                empleadoId={props.empleadoId}
-                onGuardado={() => router.refresh()}
-              />
-            ) : null}
-          </section>
+            <CardDeAportes
+              empleadoId={props.empleadoId}
+              aportesBps={props.aportesBps}
+              regimenes={props.regimenes}
+              soloLectura={props.soloLectura}
+              abiertoInicial={props.itemInicial === 'aportes'}
+              onGuardado={() => router.refresh()}
+            />
           </div>
         ) : null}
 

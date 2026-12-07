@@ -1723,6 +1723,21 @@ favor).
   futura; por defecto hoy) y concepto obligatorio. La fecha importa porque un `AJUSTE` a favor
   cuenta como generado en el año anterior al de su fecha: es por donde se cargan los saldos
   iniciales por año.
+- **Salario vacacional complementario del 15 %** (06/12/2026, punto 39 de `cambios_a_specs.html`).
+  Lo calcula `calcularSalarioVacacional`, que es la función general que va a reutilizar el egreso,
+  y no quien la llama: devuelve `complementarios` (uno por tabla con base), ya sumados en
+  `totalFormal` / `totalInformal`. La base es el salario vacacional (líquido) de los renglones
+  con año de origen 2016 o posterior (`llevaComplementario`, la adelantada incluida); va en una
+  línea propia por tabla, `SV_COMPLEMENTARIO`, sin descuentos. Para el egreso quedan exportados
+  `complementarioDeVacacional(base)` y `FACTOR_VACACIONAL_CON_COMPLEMENTO` (1,15), que es lo que
+  multiplica el componente de vacacional de la indemnización; eso **no está implementado**
+  porque el egreso tampoco. Divergencias con el texto del punto, para revisar:
+  - Se **redondea a pesos**, como todos los renglones (§6.7), y no «a 2 decimales».
+  - Quien no aporta lleva complementario **solo si** tiene encendidos el vacacional sin aportes y
+    su propio switch, «complemento del salario vacacional» (§1.22). El texto dice «solo con
+    aportes»; el switch nuevo es lo que habilita el caso sin aportes.
+  - La línea no lleva cantidad ni valor unitario: el 15 % y su base van en la descripción.
+
 - **El diálogo de licencia abre con el saldo cargado**: desde hoy, cantidad de días hábiles igual
   al saldo redondeado y la fecha hasta que les corresponde. Las tres se mantienen sincronizadas:
   cambiar la cantidad corre el fin, cambiar el inicio corre el fin manteniendo la cantidad, y
@@ -1735,6 +1750,9 @@ se carga con un `AJUSTE` al haber, que cuenta como generado en el año anterior 
 (§4.15.5). No había licencias registradas, así que no se migran liquidaciones ni pagos.
 
 ### 1.19 El salario vacacional de quien no aporta es opcional, por empleado
+
+> **Superado por §1.22:** el switch ya no es un campo del empleado sino un valor de la serie del
+> aporte, y se decide por tramo de la licencia, no en el mes de `fecha_desde`.
 
 > Diferencia con las especificaciones surgida el 05/12/2026: el SPECS todavía dice que sin aportes
 > no hay salario vacacional.
@@ -1865,3 +1883,55 @@ lleva primero al mensual que falte. El chip y el enlace de «Falta pagar» ahora
 - **§7.7:** «pasos 1, 2, 3 y 3.1» → también 3.2 y 1.1; y la asistencia perfecta se lee del snapshot.
 - **§13.3** ya está resuelto.
 
+### 1.22 Los switches del pago sin aportes son una serie con vigencia (07/12/2026)
+
+Migración `20261207000000_switches_en_la_serie_de_aporte`. Los tres campos del empleado
+(`licencia_incluye_horas_extras_sin_bps`, `sin_aportes_genera_salario_vacacional` y
+`sin_aportes_genera_aguinaldo`) y un cuarto switch nuevo pasan a **columnas de
+`empleado_aporte_bps`**, el registro de la serie del aporte, con su misma vigencia (siempre un
+día 1). Así recalcular un período viejo usa el valor que regía entonces y no el de hoy.
+
+| Columna | Qué decide | Se evalúa… |
+|---|---|---|
+| `licencia_incluye_horas_extras_sin_bps` | si la licencia suma las horas extras sin BPS | en el **mes en que se hicieron las horas**, no el de la licencia |
+| `sin_aportes_genera_vacacional` | si quien no aporta cobra salario vacacional (tabla informal) | por tramo de la licencia |
+| `sin_aportes_complemento_vacacional` | si ese vacacional lleva el 15 % (**nuevo**) | por tramo de la licencia |
+| `sin_aportes_genera_aguinaldo` | si el trabajo sin aportes genera aguinaldo | en **cada mes** del semestre |
+
+- **Con aporte**, vacacional, complemento y aguinaldo rigen siempre: el registro los guarda
+  encendidos (`switchesParaGuardar`) y la pantalla los muestra fijos. **Sin aporte** quedan
+  apagados hasta encenderlos a propósito. «Horas extras en la licencia» no depende del aporte.
+- **El complemento depende del vacacional** (`llevaComplementoVacacional`): aporta, o vacacional
+  **y** complemento. El servidor no valida la dependencia entre columnas; la resuelve ese AND, y
+  la pantalla muestra el complemento apagado y deshabilitado mientras el vacacional esté apagado.
+- **Backfill:** cada registro existente con aporte queda con los tres en `true`; **sin aporte, en
+  `false`** (el valor que tenía el empleado en esas columnas no se conserva); las horas extras
+  llevan el valor que tenía el empleado.
+- **Tramos:** el aporte, el vacacional y el complemento son parte de `ValoresDelMes` y de la clave
+  de `agruparDias`, así que un cambio de cualquiera corta la licencia en tramos. Dentro de un
+  tramo nada cambia, y la tabla, los descuentos BPS y el vacacional se deciden con el mismo
+  registro. `calcularSalarioVacacional` ya no recibe `aportaBps`: cada renglón lleva su `tabla`, y
+  los tramos sin vacacional van en `sinVacacional`. El switch de horas extras **no** corta tramos:
+  se aplica al armar el promedio (`armarPromedios`), descartando las horas sin BPS de los meses con
+  el switch apagado; los días trabajados, el denominador, no cambian.
+- **Aguinaldo:** `armarMesesDelAguinaldo` resuelve el switch de cada mes con la serie. El snapshot
+  guarda `mesesConAguinaldoInformal`; `sinAportesGeneraAguinaldo` queda como «algún mes».
+  Consecuencia: como con aporte el switch se guarda encendido, **quien aporta ahora suma sus horas
+  extras sin BPS al aguinaldo informal sin tocar nada**; antes eso era opt-in por empleado.
+- **Sin registro vigente** en un mes que hace falta: error por datos faltantes (§6.8).
+- **UI:** «Datos › Generales» ya no lleva los switches. «Datos › Salario» muestra cada serie como
+  un ítem con lo vigente y un caret que despliega la tabla y el formulario (`ItemDeSerie`, sin
+  acordeón). Los aportes van en una card única con una sola tabla y un solo formulario
+  (`CardDeAportes`); `?item=aportes` la abre desde los enlaces de los diálogos. Se sacó la columna
+  «Valor hora calculado» de la tabla del valor hora sin aportes: depende del salario, no de ese
+  valor, y el libro informal usa `valor_hora_negro`.
+
+**Textos del SPECS que quedan desactualizados** (no se editó el SPECS):
+
+- **§4.2:** las tres filas de los switches salen de `empleados`; **§4.4.1** gana las cuatro columnas.
+- **§5:** los switches son parte de la serie del aporte.
+- **§7.7:** el aguinaldo sin aportes se evalúa mes a mes.
+- **§7.11:** «si en el mes de `fecha_desde` no aporta, no genera salario vacacional» pasa a aplicarse
+  por tramo; la licencia que cruza un cambio de aporte genera vacacional solo por los tramos que
+  lo permiten. Las horas extras sin BPS se incluyen según el switch vigente cuando se hicieron.
+- **Casos 93 y 94:** el complemento sin aportes requiere su switch.

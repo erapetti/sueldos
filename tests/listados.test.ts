@@ -10,6 +10,7 @@ import {
   crearValorBoleto,
   limpiarBase,
   type UsuarioDePrueba,
+  fijarSwitches,
 } from './apoyo/base'
 import { prisma } from '@/lib/db/prisma'
 import {
@@ -342,10 +343,7 @@ describe('estado: aguinaldo sin confirmar (§7.7)', () => {
     await liquidarYPagar(empleado.id, mesActual(), true, 'INFORMAL')
     expect(await estadoDe(empleado.id)).toBe('ACTIVO')
 
-    await prisma.empleado.update({
-      where: { id: empleado.id },
-      data: { sinAportesGeneraAguinaldo: true },
-    })
+    await fijarSwitches(empleado.id, { sinAportesGeneraAguinaldo: true })
     expect(await estadoDe(empleado.id)).toBe('FALTA_LIQUIDACION')
   })
 })

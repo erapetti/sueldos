@@ -79,12 +79,14 @@ function armarSnapshotAguinaldo(
   resultado: ResultadoAguinaldo,
   entrada: unknown,
   sinAportesGeneraAguinaldo: boolean,
+  mesesConAguinaldoInformal: string[],
 ) {
   return {
     version: 1,
     tipo: 'AGUINALDO',
     calculadoEn: new Date().toISOString(),
     sinAportesGeneraAguinaldo,
+    mesesConAguinaldoInformal,
     entrada: JSON.parse(JSON.stringify(entrada)),
     resultado: {
       materiaGravada: resultado.materiaGravada.toFixed(2),
@@ -138,7 +140,12 @@ async function preparar(
       liquidacionesPrevias: contexto.liquidacionesPrevias,
       lineas: resultado.lineas,
       totales: resultado,
-      snapshot: armarSnapshotAguinaldo(resultado, contexto.entrada, contexto.sinAportesGeneraAguinaldo),
+      snapshot: armarSnapshotAguinaldo(
+        resultado,
+        contexto.entrada,
+        contexto.sinAportesGeneraAguinaldo,
+        contexto.mesesConAguinaldoInformal,
+      ),
       // El aguinaldo no lleva cuotas del plan de pagos (§7.7).
       cuotasPendientesIds: [],
       cuotasAplicadasAhora: () => new Decimal(0),

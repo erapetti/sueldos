@@ -112,13 +112,14 @@ function condicionesDeEstado(m0: string, m1: string, diaDeHoy: number, aguinaldo
     §7.7 — el último aguinaldo cuyo aviso ya corrió, si le corresponde a la empleada y no está
     confirmado. Le corresponde si empezó antes de su mes —sin meses en el semestre no hay base— y
     no egresó antes: ese va en la liquidación final (§7.13). Y si tiene algo que liquidar: aporta
-    en el mes del aguinaldo o tiene encendido `sin_aportes_genera_aguinaldo`; sin eso el semestre
-    no genera aguinaldo y no habría nada que confirmar.
+    en el mes del aguinaldo o tiene encendido `sin_aportes_genera_aguinaldo` en ese mes (es un
+    valor de la serie del aporte, y con aporte se guarda encendido); sin eso el semestre no genera
+    aguinaldo y no habría nada que confirmar.
   */
-  const aporta = Prisma.sql`EXISTS (
+  const generaAguinaldo = Prisma.sql`EXISTS (
     SELECT 1 FROM empleado_aporte_bps a
     WHERE a.empleado_id = e.id
-      AND a.aporta_bps = TRUE
+      AND (a.aporta_bps = TRUE OR a.sin_aportes_genera_aguinaldo = TRUE)
       AND a.fecha_vigencia = (
         SELECT MAX(a2.fecha_vigencia) FROM empleado_aporte_bps a2
         WHERE a2.empleado_id = e.id AND a2.fecha_vigencia <= ${aguinaldo}
@@ -129,7 +130,7 @@ function condicionesDeEstado(m0: string, m1: string, diaDeHoy: number, aguinaldo
     faltaAguinaldo: Prisma.sql`
       (${mesIngreso} < ${aguinaldo}
         AND (e.fecha_egreso IS NULL OR ${mesEgreso} >= ${aguinaldo})
-        AND (e.sin_aportes_genera_aguinaldo = TRUE OR ${aporta})
+        AND ${generaAguinaldo}
         AND COALESCE(liq.tiene_aguinaldo, 0) = 0)`,
     faltaM0: Prisma.sql`
       (${diaDeHoy} >= ${DIA_UMBRAL_LIQUIDACION} AND ${vinculoM0} AND COALESCE(liq.tiene_m0, 0) = 0)`,

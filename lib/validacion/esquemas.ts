@@ -131,10 +131,6 @@ export const datosEmpleado = z.object({
     .optional()
     .or(z.literal(''))
     .refine((v) => !v || cedulaValida(v), 'El dígito verificador de la cédula no cierra'),
-  // §4.2 — solo lo trae el formulario de datos; el alta no lo pide (arranca en false).
-  licenciaIncluyeHorasExtrasSinBps: z.boolean().optional(),
-  sinAportesGeneraSalarioVacacional: z.boolean().optional(),
-  sinAportesGeneraAguinaldo: z.boolean().optional(),
 })
 
 /**
@@ -219,6 +215,15 @@ export const nuevoAporteBps = z.object({
     .enum(CODIGOS_SEGURO_SALUD as [string, ...string[]])
     .nullable()
     .optional(),
+  /**
+   * §7.7, §7.11 — los switches del pago sin aportes, en el mismo registro. Con aporte la acción
+   * guarda vacacional, complemento y aguinaldo encendidos. No se valida que el complemento dependa
+   * del vacacional: el cálculo hace el AND.
+   */
+  licenciaIncluyeHorasExtrasSinBps: z.boolean().default(false),
+  sinAportesGeneraVacacional: z.boolean().default(false),
+  sinAportesComplementoVacacional: z.boolean().default(false),
+  sinAportesGeneraAguinaldo: z.boolean().default(false),
   reemplazar: z.boolean().default(false),
 })
 

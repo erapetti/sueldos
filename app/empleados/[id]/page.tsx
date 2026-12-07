@@ -21,10 +21,10 @@ export default async function PaginaFicha({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ seccion?: string }>
+  searchParams: Promise<{ seccion?: string; item?: string }>
 }) {
   const { id } = await params
-  const { seccion } = await searchParams
+  const { seccion, item } = await searchParams
 
   // Sin sección pedida se va derecho a Inasistencias, que es la pantalla que más se usa: la
   // ficha entera es un clic de más para lo habitual. Con `?seccion=` se respeta lo pedido, así
@@ -53,6 +53,7 @@ export default async function PaginaFicha({
     <FichaEmpleado
       empleadoId={id}
       seccionInicial={seccion}
+      itemInicial={item}
       // §8.7 — el administrador ve la ficha de un empleado ajeno en modo lectura.
       soloLectura={!puedeEditar(acceso.nivel)}
       esDueno={duenoDelEmpleado}
@@ -71,9 +72,6 @@ export default async function PaginaFicha({
         celular: datos.empleado.celular,
         direccion: datos.empleado.direccion,
         cedula: datos.empleado.cedula,
-        licenciaIncluyeHorasExtrasSinBps: datos.empleado.licenciaIncluyeHorasExtrasSinBps,
-        sinAportesGeneraSalarioVacacional: datos.empleado.sinAportesGeneraSalarioVacacional,
-        sinAportesGeneraAguinaldo: datos.empleado.sinAportesGeneraAguinaldo,
         activo: datos.empleado.activo,
         visible: datos.empleado.visible,
       }}

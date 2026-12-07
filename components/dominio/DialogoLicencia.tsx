@@ -31,6 +31,9 @@ import {
  * El cuerpo se monta solo mientras el diálogo está abierto: así el formulario arranca limpio
  * en cada apertura, sin un efecto que lo resetee.
  */
+/** §7.7, §7.11 — los switches del pago sin aportes se cambian en el ítem de aportes de «Salario». */
+const ENLACE_APORTES = (empleadoId: string) => `/empleados/${empleadoId}?seccion=salario&item=aportes`
+
 export function DialogoLicencia(props: DialogoNovedadProps & { saldoDias: string }) {
   return props.abierto ? <Cuerpo {...props} /> : null
 }
@@ -267,7 +270,7 @@ function Cuerpo({
                     {Number(t.horasMensuales) > 0
                       ? ` — promedio ${formatearNumero(t.horasMensuales)} h extras por mes`
                       : ''}
-                    {previa.incluirHorasSinBps && Number(t.horasMensualesSinBps) > 0
+                    {t.horasSinBpsIncluidas && Number(t.horasMensualesSinBps) > 0
                       ? ` + ${formatearNumero(t.horasMensualesSinBps)} h sin BPS`
                       : ''}
                   </li>
@@ -275,8 +278,8 @@ function Cuerpo({
               </ul>
               <p className="mt-1 text-muted-foreground">
                 Las horas extras sin BPS {previa.incluirHorasSinBps ? 'están incluidas' : 'no están incluidas'}{' '}
-                en la licencia ({' '}
-                <Link className="underline" href={`/empleados/${empleadoId}?seccion=datos`}>
+                en la licencia, según el valor vigente cuando se hicieron esas horas ({' '}
+                <Link className="underline" href={ENLACE_APORTES(empleadoId)}>
                   cambiarlo en los datos del empleado
                 </Link>
                 ).
@@ -287,7 +290,7 @@ function Cuerpo({
               {v ? (
                 <>
                   <p className="font-medium">
-                    {previa.aportaBps
+                    {Number(v.totalFormal) > 0
                       ? `Salario vacacional: ${formatearImporte(v.totalFormal)}${
                           Number(v.totalInformal) > 0
                             ? ` + ${formatearImporte(v.totalInformal)} informal`
@@ -295,12 +298,25 @@ function Cuerpo({
                         }`
                       : `Salario vacacional (informal): ${formatearImporte(v.totalInformal)}`}
                   </p>
-                  {!previa.aportaBps ? (
+                  {v.renglones.some((r) => r.tabla === 'INFORMAL') ? (
                     <p className="text-muted-foreground">
-                      En el mes de inicio la empleada no aporta al BPS, pero tiene encendido el
+                      En parte de la licencia la empleada no aporta al BPS, pero tiene encendido el
                       salario vacacional sin aportes ({' '}
-                      <Link className="underline" href={`/empleados/${empleadoId}?seccion=datos`}>
+                      <Link className="underline" href={ENLACE_APORTES(empleadoId)}>
                         cambiarlo en los datos del empleado
+                      </Link>
+                      ).
+                    </p>
+                  ) : null}
+                  {previa.sinVacacional.length > 0 ? (
+                    <p className="text-muted-foreground">
+                      No generan salario vacacional los días{' '}
+                      {previa.sinVacacional
+                        .map((t) => `del ${formatearFecha(parseFechaISO(t.desde))} al ${formatearFecha(parseFechaISO(t.hasta))}`)
+                        .join(' y ')}
+                      : no aporta al BPS en ese período ({' '}
+                      <Link className="underline" href={ENLACE_APORTES(empleadoId)}>
+                        activarlo en los datos del empleado
                       </Link>
                       ).
                     </p>
@@ -308,7 +324,9 @@ function Cuerpo({
                   <ul className="mt-1 space-y-1 text-muted-foreground">
                     {v.renglones.map((r) => (
                       <li key={`${r.anioOrigen}-${r.desde}`}>
-                        {r.anioOrigen}: jornal {formatearImporte(r.jornalSalario)}
+                        {r.anioOrigen}
+                        {r.tabla === 'INFORMAL' && v.renglones.some((x) => x.tabla === 'FORMAL') ? ' (informal)' : ''}: jornal{' '}
+                        {formatearImporte(r.jornalSalario)}
                         {Number(r.jornalHorasExtras) > 0
                           ? ` + ${formatearImporte(r.jornalHorasExtras)} de horas extras`
                           : ''}{' '}
@@ -331,6 +349,13 @@ function Cuerpo({
                         <span className="font-medium text-foreground">{formatearImporte(r.importe)}</span>
                       </li>
                     ))}
+                    {v.complementarios.map((c) => (
+                      <li key={`comp-${c.tabla}`}>
+                        Complementario (convenio 19/04/2016){c.tabla === 'INFORMAL' && v.complementarios.length > 1 ? ' informal' : ''}:{' '}
+                        {formatearNumero(c.porcentaje)} % de {formatearImporte(c.base)} ={' '}
+                        <span className="font-medium text-foreground">{formatearImporte(c.importe)}</span>
+                      </li>
+                    ))}
                   </ul>
                   <p className="mt-1 text-muted-foreground">
                     Sin descuentos: el salario vacacional ya se calcula sobre el jornal líquido.
@@ -338,9 +363,9 @@ function Cuerpo({
                 </>
               ) : (
                 <p className="text-muted-foreground">
-                  En el mes de inicio la empleada no aporta al BPS: la licencia descuenta sus días
+                  La empleada no aporta al BPS en este período: la licencia descuenta sus días
                   pero no genera salario vacacional (
-                  <Link className="underline" href={`/empleados/${empleadoId}?seccion=datos`}>
+                  <Link className="underline" href={ENLACE_APORTES(empleadoId)}>
                     activarlo en los datos del empleado
                   </Link>
                   ).

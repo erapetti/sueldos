@@ -94,6 +94,12 @@ export type PromedioAnual = {
   diasTrabajados: number
   conBps: { recargoPct: number; horasDiarias: Decimal }[]
   sinBps: { recargoPct: number; horasDiarias: Decimal }[]
+  /**
+   * Hubo algún mes del año con «horas extras en la licencia» encendido (§7.11). `sinBps` ya viene
+   * filtrado: solo suman las horas sin BPS de los meses con el switch encendido, que es el vigente
+   * **cuando se hicieron las horas** y no cuando se toma la licencia.
+   */
+  sinBpsIncluido: boolean
 }
 
 function promediarPorRecargo(
@@ -125,6 +131,7 @@ export function promedioAnual(entrada: {
   horasExtras: readonly HoraExtraCalculo[]
   feriados: readonly FeriadoCalculo[]
   regimenDe: (f: Date) => RegimenHoras | null
+  sinBpsIncluido?: boolean
 }): PromedioAnual {
   const noLaborables = new Set(entrada.feriados.filter((f) => f.noLaborable).map((f) => aISO(f.fecha)))
 
@@ -157,6 +164,7 @@ export function promedioAnual(entrada: {
       entrada.horasExtras.filter((h) => !h.conBps).map((h) => ({ recargoPct: h.recargoPct, horas: h.horas })),
       entrada.diasTrabajados,
     ),
+    sinBpsIncluido: entrada.sinBpsIncluido ?? false,
   }
 }
 
@@ -193,6 +201,15 @@ export type ValoresDelMes = {
   valorHora: Decimal
   /** `null` si el empleado no tiene valor hora «en negro» cargado: no hay horas sin BPS que valorizar. */
   valorHoraNegro: Decimal | null
+  /**
+   * La configuración de pago del mes (§4.4.1, §7.11), de la serie del aporte. Un cambio de
+   * cualquiera de estos tres corta la licencia en tramos: dentro de un tramo no cambia nada.
+   */
+  aportaBps: boolean
+  /** Con aporte siempre; sin aporte, el switch del vacacional sin aportes. */
+  generaVacacional: boolean
+  /** Con aporte siempre; sin aporte, el vacacional **y** su complemento encendidos. */
+  llevaComplemento: boolean
 }
 
 /**
@@ -206,6 +223,9 @@ export type GrupoDeDias = {
   conceptosBps: readonly ConceptoBpsResuelto[]
   valorHora: Decimal
   valorHoraNegro: Decimal | null
+  aportaBps: boolean
+  generaVacacional: boolean
+  llevaComplemento: boolean
   /** Siempre un entero: cada día es de un solo año de origen. */
   dias: Decimal
   desde: Date
@@ -230,6 +250,9 @@ export function agruparDias(
       v.valorHora.toString(),
       v.valorHoraNegro?.toString() ?? '',
       bps,
+      v.aportaBps,
+      v.generaVacacional,
+      v.llevaComplemento,
     ].join('|')
     const previo = grupos.get(clave)
     if (previo) {
@@ -244,6 +267,9 @@ export function agruparDias(
         conceptosBps: v.conceptosBps,
         valorHora: v.valorHora,
         valorHoraNegro: v.valorHoraNegro,
+        aportaBps: v.aportaBps,
+        generaVacacional: v.generaVacacional,
+        llevaComplemento: v.llevaComplemento,
         dias: new Decimal(1),
         desde: dia.fecha,
         hasta: dia.fecha,
@@ -265,16 +291,15 @@ export type JornalDeHorasExtras = {
 }
 
 /**
- * El jornal de horas extras de un grupo. `incluirSinBps` es `licencia_incluye_horas_extras_sin_bps`
- * del empleado (§4.2): apagado, la parte sin BPS vale 0. Sin promedio del año (nunca hubo horas
- * ni días) todo vale 0.
+ * El jornal de horas extras de un grupo. El promedio sin BPS ya viene filtrado por el switch
+ * «horas extras en la licencia» de cada mes en que se hicieron las horas (`armarPromedios`), así
+ * que acá no se consulta nada. Sin promedio del año (nunca hubo horas ni días) todo vale 0.
  */
 export function jornalDeHorasExtrasDelGrupo(
   grupo: Pick<GrupoDeDias, 'valorHora' | 'valorHoraNegro'>,
   promedio: PromedioAnual | undefined,
-  incluirSinBps: boolean,
 ): JornalDeHorasExtras {
-  const sinBpsPromedio = incluirSinBps && grupo.valorHoraNegro ? (promedio?.sinBps ?? []) : []
+  const sinBpsPromedio = grupo.valorHoraNegro ? (promedio?.sinBps ?? []) : []
   const conBpsPromedio = promedio?.conBps ?? []
   return {
     conBps: jornalDeHorasExtras(conBpsPromedio, grupo.valorHora),
@@ -292,6 +317,8 @@ export type DescuentoDeVacacional = { concepto: string; porcentaje: Decimal; imp
 
 /** Un renglón del salario vacacional: un grupo de días con su jornal y su líquido. */
 export type RenglonDeVacacional = {
+  /** La tabla (y el libro) del líquido: la formal si el tramo aporta, la informal si no (§7.11). */
+  tabla: Libro
   anioOrigen: number
   adelantado: boolean
   desde: Date
@@ -323,15 +350,55 @@ export type RenglonSinBps = {
   importe: Decimal
 }
 
+/**
+ * §7.11 — el salario vacacional complementario del convenio del Grupo 21 del 19/04/2016: un 15 %
+ * del salario vacacional de las licencias generadas desde 2016 (año de origen 2016 o posterior).
+ *
+ * Es una constante de la regla y no un parámetro: la liquidación de egreso (§7.13) la usa también,
+ * para la licencia no gozada (`complementarioDeVacacional`) y para el componente de salario
+ * vacacional de la indemnización (`FACTOR_VACACIONAL_CON_COMPLEMENTO`).
+ */
+export const COMPLEMENTO_VACACIONAL = {
+  porcentaje: new Decimal(15),
+  /** Primer año de origen que lo lleva. */
+  desdeAnio: 2016,
+} as const
+
+/** `1,15`: lo que multiplica al salario vacacional de un año de origen que lleva el complementario. */
+export const FACTOR_VACACIONAL_CON_COMPLEMENTO = new Decimal(1).plus(
+  COMPLEMENTO_VACACIONAL.porcentaje.dividedBy(100),
+)
+
+/** El año de origen genera complementario si es de 2016 en adelante. */
+export function llevaComplementario(anioOrigen: number): boolean {
+  return anioOrigen >= COMPLEMENTO_VACACIONAL.desdeAnio
+}
+
+/** El 15 % de una base de salario vacacional, redondeado a pesos como el resto de los renglones. */
+export function complementarioDeVacacional(base: Decimal): Decimal {
+  return redondearPesos(base.times(COMPLEMENTO_VACACIONAL.porcentaje).dividedBy(100))
+}
+
+/**
+ * La línea del complementario de una tabla: el 15 % de la suma del salario vacacional de los años
+ * de origen que lo llevan, en esa misma tabla. Sin descuentos, como el salario vacacional.
+ */
+export type ComplementarioDeVacacional = {
+  tabla: Libro
+  /** Σ del salario vacacional (líquido) de los años de origen 2016 o posteriores de esa tabla. */
+  base: Decimal
+  porcentaje: Decimal
+  importe: Decimal
+}
+
 export type SalarioVacacionalCalculado = {
-  /**
-   * La tabla (y el libro) de los renglones con el líquido: la formal si aporta, la informal si no
-   * aporta y el empleado cobra igual el vacacional (§7.11). Las horas sin BPS van siempre a la
-   * informal, así que sin aportes todo cae en la misma tabla única.
-   */
-  tablaDeRenglones: Libro
+  /** Cada renglón lleva su tabla: la del tramo (§7.11). Las horas sin BPS van siempre a la informal. */
   renglones: RenglonDeVacacional[]
   sinBps: RenglonSinBps[]
+  /** Los tramos que no generan salario vacacional (sin aporte y con el switch apagado). */
+  sinVacacional: { desde: Date; hasta: Date; dias: Decimal }[]
+  /** Uno por tabla que tenga base: primero el de la formal. Ya sumados en los totales. */
+  complementarios: ComplementarioDeVacacional[]
   totalFormal: Decimal
   totalInformal: Decimal
 }
@@ -348,35 +415,48 @@ export type SalarioVacacionalCalculado = {
  *
  * El sueldo, el valor hora y los conceptos BPS son los de cada grupo, o sea los del mes de cada
  * día de la licencia. Los conceptos BPS **no se descuentan del pago**: sirven para llegar al
- * líquido, que es lo que se paga. Quien llama decide si corresponde salario vacacional (solo con
- * aportes): esta función no mira `aporta_bps`.
+ * líquido, que es lo que se paga. Si el tramo corresponde o no al salario vacacional lo dice su
+ * configuración de pago (`generaVacacional`): sin aporte y con el switch apagado el tramo no suma.
+ *
+ * El complementario del 15 % (`COMPLEMENTO_VACACIONAL`) se calcula acá, y no en quien llama,
+ * porque alcanza a todos los casos: la licencia que se registra y, después, la de egreso.
  */
 export function calcularSalarioVacacional(entrada: {
-  grupos: readonly GrupoDeDias[]
   /**
-   * Aporta al BPS en el mes de `fecha_desde`. Si no aporta no hay conceptos que aplicar —aunque un
-   * mes posterior de la licencia sí aporte— y todo va a la tabla informal (§7.11).
+   * Los tramos de la licencia. Cada uno trae su configuración de pago —aporte, vacacional sin
+   * aportes y complemento—, resuelta con el registro vigente de su mes (§7.11): dentro de un tramo
+   * no cambia nada, porque un cambio de la serie del aporte corta el tramo.
    */
-  aportaBps: boolean
+  grupos: readonly GrupoDeDias[]
   promedios: ReadonlyMap<number, PromedioAnual>
-  incluirHorasSinBps: boolean
 }): SalarioVacacionalCalculado {
   const renglones: RenglonDeVacacional[] = []
   const sinBps: RenglonSinBps[] = []
+  const sinVacacional: SalarioVacacionalCalculado['sinVacacional'] = []
+  /** Lo que suma a la base del complementario, por tabla (solo años de origen 2016 o posteriores). */
+  const base: Record<Libro, Decimal> = { FORMAL: new Decimal(0), INFORMAL: new Decimal(0) }
 
   for (const g of entrada.grupos) {
-    const he = jornalDeHorasExtrasDelGrupo(g, entrada.promedios.get(g.anioOrigen), entrada.incluirHorasSinBps)
+    if (!g.generaVacacional) {
+      sinVacacional.push({ desde: g.desde, hasta: g.hasta, dias: g.dias })
+      continue
+    }
+    const he = jornalDeHorasExtrasDelGrupo(g, entrada.promedios.get(g.anioOrigen))
+    const tabla: Libro = g.aportaBps ? 'FORMAL' : 'INFORMAL'
+    const conComplemento = g.llevaComplemento && llevaComplementario(g.anioOrigen)
 
     const jornalSalario = g.salario.dividedBy(30)
     const jornal = jornalSalario.plus(he.conBps)
     const bruto = redondearPesos(jornal.times(g.dias))
-    const descuentos = (entrada.aportaBps ? g.conceptosBps : []).map((c) => ({
+    const descuentos = (g.aportaBps ? g.conceptosBps : []).map((c) => ({
       concepto: c.concepto,
       porcentaje: c.porcentaje,
       importe: redondearPesos(bruto.times(c.porcentaje).dividedBy(100)),
     }))
     const totalDescuentos = descuentos.reduce((acc, d) => acc.plus(d.importe), new Decimal(0))
+    const liquido = bruto.minus(totalDescuentos)
     renglones.push({
+      tabla,
       anioOrigen: g.anioOrigen,
       adelantado: g.adelantado,
       desde: g.desde,
@@ -388,8 +468,9 @@ export function calcularSalarioVacacional(entrada: {
       horasMensuales: he.horasMensualesConBps,
       bruto,
       descuentos,
-      liquido: bruto.minus(totalDescuentos),
+      liquido,
     })
+    if (conComplemento) base[tabla] = base[tabla].plus(liquido)
 
     const importeSinBps = redondearPesos(he.sinBps.times(g.dias))
     if (g.valorHoraNegro && importeSinBps.greaterThan(0)) {
@@ -403,17 +484,34 @@ export function calcularSalarioVacacional(entrada: {
         horasMensuales: he.horasMensualesSinBps,
         importe: importeSinBps,
       })
+      if (conComplemento) base.INFORMAL = base.INFORMAL.plus(importeSinBps)
     }
   }
 
-  const totalRenglones = renglones.reduce((acc, r) => acc.plus(r.liquido), new Decimal(0))
-  const totalSinBps = sinBps.reduce((acc, r) => acc.plus(r.importe), new Decimal(0))
+  const suma = (valores: Decimal[]) => valores.reduce((acc, v) => acc.plus(v), new Decimal(0))
+  // El complementario va en cada tabla que tiene salario vacacional, sobre lo de esa tabla.
+  const complementarios: ComplementarioDeVacacional[] = (['FORMAL', 'INFORMAL'] as const)
+    .filter((tabla) => base[tabla].greaterThan(0))
+    .map((tabla) => ({
+      tabla,
+      base: base[tabla],
+      porcentaje: COMPLEMENTO_VACACIONAL.porcentaje,
+      importe: complementarioDeVacacional(base[tabla]),
+    }))
+    .filter((c) => c.importe.greaterThan(0))
+  const delComplementario = (tabla: Libro) =>
+    complementarios.find((c) => c.tabla === tabla)?.importe ?? new Decimal(0)
+  const liquidoDe = (tabla: Libro) => suma(renglones.filter((r) => r.tabla === tabla).map((r) => r.liquido))
+
   return {
-    tablaDeRenglones: entrada.aportaBps ? 'FORMAL' : 'INFORMAL',
     renglones,
     sinBps,
-    totalFormal: entrada.aportaBps ? totalRenglones : new Decimal(0),
-    totalInformal: entrada.aportaBps ? totalSinBps : totalRenglones.plus(totalSinBps),
+    sinVacacional,
+    complementarios,
+    totalFormal: liquidoDe('FORMAL').plus(delComplementario('FORMAL')),
+    totalInformal: liquidoDe('INFORMAL')
+      .plus(suma(sinBps.map((r) => r.importe)))
+      .plus(delComplementario('INFORMAL')),
   }
 }
 
@@ -433,18 +531,18 @@ export type RenglonDeHorasExtrasDeLicencia = {
 /**
  * §6.2 pasos 3.2 y 1.1 — un renglón por año de origen (y valor hora) de los días de licencia que
  * caen en el mes: `jornal_horas_extras(año) × días`. Los de horas con BPS van a la tabla formal y
- * son materia gravada; los de horas sin BPS, a la informal, y solo si el empleado las incluye.
+ * son materia gravada; los de horas sin BPS, a la informal, y solo las de los meses en que el
+ * switch «horas extras en la licencia» estaba encendido (ya filtradas en el promedio).
  * Un renglón en 0 no se emite.
  */
 export function renglonesDeHorasExtrasDeLicencia(entrada: {
   grupos: readonly GrupoDeDias[]
   promedios: ReadonlyMap<number, PromedioAnual>
-  incluirHorasSinBps: boolean
 }): { conBps: RenglonDeHorasExtrasDeLicencia[]; sinBps: RenglonDeHorasExtrasDeLicencia[] } {
   const conBps: RenglonDeHorasExtrasDeLicencia[] = []
   const sinBps: RenglonDeHorasExtrasDeLicencia[] = []
   for (const g of entrada.grupos) {
-    const he = jornalDeHorasExtrasDelGrupo(g, entrada.promedios.get(g.anioOrigen), entrada.incluirHorasSinBps)
+    const he = jornalDeHorasExtrasDelGrupo(g, entrada.promedios.get(g.anioOrigen))
     const conBpsImporte = redondearPesos(he.conBps.times(g.dias))
     if (conBpsImporte.greaterThan(0)) {
       conBps.push({

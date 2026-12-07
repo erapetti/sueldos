@@ -11,6 +11,7 @@
 import { vi } from 'vitest'
 import { prisma } from '@/lib/db/prisma'
 import { fecha, primerDiaDelMes } from '@/lib/format/dates'
+import { switchesParaGuardar, type SwitchesDeAporte } from '@/lib/calculo/switchesDeAporte'
 
 if (process.env.DELETE_ALL_DATA !== '1') {
   throw new Error(
@@ -89,7 +90,7 @@ export async function crearUsuarioDePrueba(
   return { id: creado.id, email: creado.email, nombre: creado.nombre, esAdmin: creado.esAdmin }
 }
 
-export type OpcionesEmpleado = {
+export type OpcionesEmpleado = Partial<SwitchesDeAporte> & {
   alias?: string
   duenoId: string
   fechaIngreso?: Date
@@ -140,6 +141,8 @@ export async function crearEmpleadoDePrueba(opciones: OpcionesEmpleado) {
       fechaVigencia: vigencia,
       aportaBps: opciones.aportaBps ?? true,
       seguroSalud: opciones.seguroSalud ?? null,
+      // §7.7, §7.11 — con aporte rigen vacacional, complemento y aguinaldo; sin aporte, a pedido.
+      ...switchesParaGuardar(opciones.aportaBps ?? true, opciones),
     },
   })
 
@@ -216,4 +219,13 @@ export async function saldoDeDias(empleadoId: string, fechaISO: string): Promise
     fecha: parseFechaISO(fechaISO),
     asientos: await cargarAsientos(empleadoId),
   }).toString()
+}
+
+/**
+ * Cambia los switches del pago sin aportes en **todos** los registros de la serie del aporte del
+ * empleado (los tests parten de un registro único, el del mes de ingreso). Se escriben tal cual,
+ * sin la normalización de la acción: el cálculo es el que resuelve el AND con el aporte.
+ */
+export async function fijarSwitches(empleadoId: string, valores: Partial<SwitchesDeAporte>) {
+  await prisma.empleadoAporteBps.updateMany({ where: { empleadoId }, data: valores })
 }

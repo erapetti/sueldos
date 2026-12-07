@@ -27,6 +27,7 @@ import {
 } from '@/lib/validacion/esquemas'
 import { parseFechaISO, primerDiaDelMes } from '@/lib/format/dates'
 import { aColumnaCantidad } from '@/lib/db/mapeo'
+import { SWITCHES_DEL_ALTA } from '@/lib/calculo/switchesDeAporte'
 
 function limpiar(valor: string | undefined | null): string | null {
   const v = valor?.trim()
@@ -109,6 +110,8 @@ export async function crearEmpleado(entrada: unknown) {
           aportaBps: datos.aportaBps,
           // §4.2 — el seguro de salud solo tiene efecto si aporta BPS.
           seguroSalud: datos.aportaBps ? (datos.seguroSalud ?? null) : null,
+          // §7.7, §7.11 — con aporte rigen vacacional, complemento y aguinaldo; sin aporte, apagados.
+          ...SWITCHES_DEL_ALTA(datos.aportaBps),
           ...auditoria,
         },
       })
@@ -187,15 +190,6 @@ export async function actualizarEmpleado(empleadoId: string, entrada: unknown) {
         celular: limpiar(datos.celular),
         direccion: limpiar(datos.direccion),
         cedula: limpiar(datos.cedula),
-        ...(datos.licenciaIncluyeHorasExtrasSinBps === undefined
-          ? {}
-          : { licenciaIncluyeHorasExtrasSinBps: datos.licenciaIncluyeHorasExtrasSinBps }),
-        ...(datos.sinAportesGeneraSalarioVacacional === undefined
-          ? {}
-          : { sinAportesGeneraSalarioVacacional: datos.sinAportesGeneraSalarioVacacional }),
-        ...(datos.sinAportesGeneraAguinaldo === undefined
-          ? {}
-          : { sinAportesGeneraAguinaldo: datos.sinAportesGeneraAguinaldo }),
         modificadoPor: usuario.id,
       },
     })

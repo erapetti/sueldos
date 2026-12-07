@@ -28,13 +28,14 @@ import {
 } from '@/actions/series'
 import { SEGUROS_SALUD } from '@/constants/segurosSalud'
 import { NOMBRES_DIAS_CORTOS } from '@/lib/format/dates'
+import { vigenteA } from '@/lib/series/vigencia'
 
 type Tipo = 'SALARIO' | 'VALOR_HORA_NEGRO' | 'APORTE_BPS' | 'COBRA_BOLETOS' | 'REGIMEN'
 
 const TITULOS: Record<Tipo, string> = {
   SALARIO: 'Nuevo salario',
   VALOR_HORA_NEGRO: 'Nuevo valor hora sin aportes',
-  APORTE_BPS: 'Nuevo aporte a BPS',
+  APORTE_BPS: 'Nuevo registro de aportes y pagos sin aportes',
   COBRA_BOLETOS: 'Nuevo «cobra boletos»',
   REGIMEN: 'Nuevo régimen horario',
 }
@@ -43,21 +44,41 @@ const SIN_SEGURO = 'ninguno'
 
 /** Lo que las dos series que se condicionan necesitan de la otra, resuelto por vigencia. */
 type VigenciaDeRegimen = { fechaVigenciaISO: string; total: string }
-type VigenciaDeAporte = { fechaVigenciaISO: string; aportaBps: boolean }
+export type VigenciaDeAporte = {
+  fechaVigenciaISO: string
+  aportaBps: boolean
+  seguroSalud: string | null
+  licenciaIncluyeHorasExtrasSinBps: boolean
+  sinAportesGeneraVacacional: boolean
+  sinAportesComplementoVacacional: boolean
+  sinAportesGeneraAguinaldo: boolean
+}
 
-/**
- * §5.2 — el registro vigente para ese mes. Para un mes anterior a toda la serie devuelve el
- * más antiguo, igual que el servidor. Las vigencias son `AAAA-MM-01`, así que comparan como
- * texto.
- */
-function vigenteA<T extends { fechaVigenciaISO: string }>(
-  serie: readonly T[],
-  fechaVigencia: string,
-): T | null {
-  if (serie.length === 0) return null
-  const ordenada = [...serie].sort((a, b) => a.fechaVigenciaISO.localeCompare(b.fechaVigenciaISO))
-  const anteriores = ordenada.filter((r) => r.fechaVigenciaISO <= fechaVigencia)
-  return anteriores.at(-1) ?? ordenada[0]
+/** Un switch del registro de aportes, con lo que decide. */
+function SwitchDeRegistro({
+  id,
+  etiqueta,
+  ayuda,
+  checked,
+  onChange,
+  disabled,
+}: {
+  id: string
+  etiqueta: string
+  ayuda: string
+  checked: boolean
+  onChange: (v: boolean) => void
+  disabled: boolean
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-md border p-3">
+      <div>
+        <Label htmlFor={id}>{etiqueta}</Label>
+        <p className="text-sm text-muted-foreground">{ayuda}</p>
+      </div>
+      <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} />
+    </div>
+  )
 }
 
 export function FormularioSeries({
@@ -83,9 +104,24 @@ export function FormularioSeries({
   const [salario, setSalario] = useState('')
   const [horasSemanales, setHorasSemanales] = useState('')
   const [valor, setValor] = useState('')
-  const [aportaBps, setAportaBps] = useState(true)
+  /*
+    El registro de aportes arranca precargado con lo vigente, porque se agrega un cambio y no un
+    registro desde cero: cambiar solo el aguinaldo no debería obligar a releer el resto.
+  */
+  const vigenteAlAbrir = vigenteA(aportesBps, vigenciaPorDefecto())
+  const [aportaBps, setAportaBps] = useState(vigenteAlAbrir?.aportaBps ?? true)
   const [cobraBoletos, setCobraBoletos] = useState(true)
-  const [seguroSalud, setSeguroSalud] = useState(SIN_SEGURO)
+  const [seguroSalud, setSeguroSalud] = useState(vigenteAlAbrir?.seguroSalud ?? SIN_SEGURO)
+  const [horasSinBps, setHorasSinBps] = useState(vigenteAlAbrir?.licenciaIncluyeHorasExtrasSinBps ?? false)
+  const [vacacionalSinAportes, setVacacionalSinAportes] = useState(
+    vigenteAlAbrir && !vigenteAlAbrir.aportaBps ? vigenteAlAbrir.sinAportesGeneraVacacional : false,
+  )
+  const [complementoSinAportes, setComplementoSinAportes] = useState(
+    vigenteAlAbrir && !vigenteAlAbrir.aportaBps ? vigenteAlAbrir.sinAportesComplementoVacacional : false,
+  )
+  const [aguinaldoSinAportes, setAguinaldoSinAportes] = useState(
+    vigenteAlAbrir && !vigenteAlAbrir.aportaBps ? vigenteAlAbrir.sinAportesGeneraAguinaldo : false,
+  )
   const [dias, setDias] = useState<string[]>(['', '', '', '', '', '', ''])
 
   const sumaRegimen = dias.reduce((a, d) => a + Number(d || 0), 0)
@@ -108,6 +144,16 @@ export function FormularioSeries({
 
   const aportaBpsEfectivo = sinRegimen ? false : aportaBps
 
+  /*
+    §7.7, §7.11 — con aporte, vacacional, complemento y aguinaldo rigen siempre: se muestran
+    encendidos y fijos. Sin aporte hay que encenderlos a propósito, y el complemento depende del
+    vacacional (es un porcentaje de él): mientras el vacacional esté apagado, el complemento se
+    muestra apagado y deshabilitado. El servidor no valida la dependencia, el cálculo hace el AND.
+  */
+  const vacacionalEfectivo = aportaBpsEfectivo || vacacionalSinAportes
+  const complementoEfectivo = aportaBpsEfectivo || (vacacionalSinAportes && complementoSinAportes)
+  const aguinaldoEfectivo = aportaBpsEfectivo || aguinaldoSinAportes
+
   function guardar() {
     const comun = { empleadoId, fechaVigencia, reemplazar }
 
@@ -127,6 +173,10 @@ export function FormularioSeries({
                   ...comun,
                   aportaBps: aportaBpsEfectivo,
                   seguroSalud: seguroSalud === SIN_SEGURO ? null : seguroSalud,
+                  licenciaIncluyeHorasExtrasSinBps: horasSinBps,
+                  sinAportesGeneraVacacional: vacacionalEfectivo,
+                  sinAportesComplementoVacacional: complementoEfectivo,
+                  sinAportesGeneraAguinaldo: aguinaldoEfectivo,
                 })
             : tipo === 'COBRA_BOLETOS'
               ? () => registrarCobraBoletos({ ...comun, cobraBoletos })
@@ -251,6 +301,39 @@ export function FormularioSeries({
               </p>
             ) : null}
           </div>
+
+          <SwitchDeRegistro
+            id="serie-vacacional"
+            etiqueta="Salario vacacional"
+            ayuda="Con aportes se paga siempre. Sin aportes se paga solo si está encendido, en la tabla informal y sin descuentos."
+            checked={vacacionalEfectivo}
+            onChange={setVacacionalSinAportes}
+            disabled={enviando || aportaBpsEfectivo}
+          />
+          <SwitchDeRegistro
+            id="serie-complemento"
+            etiqueta="Complemento del salario vacacional"
+            ayuda="El 15 % del convenio del 19/04/2016 sobre el salario vacacional. Con aportes se paga siempre; sin aportes, solo si también se paga el salario vacacional."
+            checked={complementoEfectivo}
+            onChange={setComplementoSinAportes}
+            disabled={enviando || !vacacionalEfectivo || aportaBpsEfectivo}
+          />
+          <SwitchDeRegistro
+            id="serie-horas-licencia"
+            etiqueta="Horas extras en la licencia"
+            ayuda="Suma al jornal de licencia y al salario vacacional el promedio de las horas extras sin BPS, en la tabla informal. La fecha de vigencia se refiere a cuándo se hicieron las horas extras, no a cuándo se toma la licencia."
+            checked={horasSinBps}
+            onChange={setHorasSinBps}
+            disabled={enviando}
+          />
+          <SwitchDeRegistro
+            id="serie-aguinaldo"
+            etiqueta="Aguinaldo"
+            ayuda="Con aportes se paga siempre. Sin aportes, las horas extras sin BPS y el sueldo de los meses sin aporte generan aguinaldo en la tabla informal, sin descuentos ni prima por presentismo."
+            checked={aguinaldoEfectivo}
+            onChange={setAguinaldoSinAportes}
+            disabled={enviando || aportaBpsEfectivo}
+          />
         </div>
       ) : null}
 

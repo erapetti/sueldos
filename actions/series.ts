@@ -21,6 +21,7 @@ import {
 } from '@/lib/validacion/esquemas'
 import { aColumnaCantidad, aDecimal, aRegimenHoras } from '@/lib/db/mapeo'
 import { horasSemanalesDelRegimen } from '@/lib/calculo/boletos'
+import { switchesParaGuardar } from '@/lib/calculo/switchesDeAporte'
 import { formatearPeriodo, hoy, parseFechaISO, primerDiaDelMes } from '@/lib/format/dates'
 
 const YA_EXISTE =
@@ -218,6 +219,8 @@ export async function registrarAporteBps(entrada: unknown) {
     const comun = {
       aportaBps: datos.aportaBps,
       seguroSalud: datos.aportaBps ? (datos.seguroSalud ?? null) : null,
+      // §7.7, §7.11 — con aporte, vacacional, complemento y aguinaldo se guardan encendidos.
+      ...switchesParaGuardar(datos.aportaBps, datos),
       modificadoPor: usuario.id,
     }
 

@@ -3,14 +3,14 @@
 /**
  * §8.4 punto 1 — todos los campos de §4.2, editables si el usuario tiene permiso.
  *
- * El aporte a BPS y el seguro de salud **no** están acá: son una serie con fecha de vigencia
+ * El aporte a BPS, el seguro de salud y los switches del pago sin aportes (vacacional, complemento,
+ * aguinaldo, horas extras en la licencia) **no** están acá: son una serie con fecha de vigencia
  * (§4.4.1) y se cargan en «Datos › Salario», con el `<SelectorVigencia>` como el resto.
  */
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { CampoTexto } from '@/components/dominio/CampoMonto'
 import { DialogoDeAccion } from '@/components/dominio/DialogoDeAccion'
 import { SelectorFecha } from '@/components/dominio/SelectorFecha'
@@ -39,9 +39,6 @@ export function FormularioDatos({
     celular: string | null
     direccion: string | null
     cedula: string | null
-    licenciaIncluyeHorasExtrasSinBps: boolean
-    sinAportesGeneraSalarioVacacional: boolean
-    sinAportesGeneraAguinaldo: boolean
     activo: boolean
   }
   soloLectura: boolean
@@ -60,9 +57,6 @@ export function FormularioDatos({
     celular: valores.celular ?? '',
     direccion: valores.direccion ?? '',
     cedula: valores.cedula ?? '',
-    licenciaIncluyeHorasExtrasSinBps: valores.licenciaIncluyeHorasExtrasSinBps,
-    sinAportesGeneraSalarioVacacional: valores.sinAportesGeneraSalarioVacacional,
-    sinAportesGeneraAguinaldo: valores.sinAportesGeneraAguinaldo,
   })
 
   const [dialogoBaja, setDialogoBaja] = useState(false)
@@ -164,59 +158,6 @@ export function FormularioDatos({
           error={campos.direccion}
           disabled={deshabilitado}
         />
-
-        {/* §4.2, §7.11 — a elección por empleado: las horas extras sin BPS pagan también los días de licencia. */}
-        <div className="flex items-start justify-between gap-3 rounded-md border p-3 sm:col-span-2">
-          <div>
-            <Label htmlFor="licencia-sin-bps">Horas extras sin BPS en la licencia</Label>
-            <p className="text-sm text-muted-foreground">
-              Si están activadas, el jornal de licencia y el salario vacacional suman también el
-              promedio de las horas extras sin BPS, en la tabla informal.
-            </p>
-          </div>
-          <Switch
-            id="licencia-sin-bps"
-            checked={datos.licenciaIncluyeHorasExtrasSinBps}
-            onCheckedChange={(v) => cambiar('licenciaIncluyeHorasExtrasSinBps', v)}
-            disabled={deshabilitado}
-          />
-        </div>
-
-        {/* §7.11, §7.13 — a elección por empleado: quien no aporta cobra igual el salario vacacional, en la tabla informal. */}
-        <div className="flex items-start justify-between gap-3 rounded-md border p-3 sm:col-span-2">
-          <div>
-            <Label htmlFor="sin-aportes-vacacional">Salario vacacional sin aportes</Label>
-            <p className="text-sm text-muted-foreground">
-              Si no aporta al BPS en el mes de la licencia, se le paga igual el salario vacacional,
-              en la tabla informal y sin descuentos. Apagado, la licencia descuenta sus días y no
-              genera salario vacacional.
-            </p>
-          </div>
-          <Switch
-            id="sin-aportes-vacacional"
-            checked={datos.sinAportesGeneraSalarioVacacional}
-            onCheckedChange={(v) => cambiar('sinAportesGeneraSalarioVacacional', v)}
-            disabled={deshabilitado}
-          />
-        </div>
-
-        {/* §4.2, §7.7 — a elección por empleado: el trabajo pagado sin aportes también genera aguinaldo, en la tabla informal. */}
-        <div className="flex items-start justify-between gap-3 rounded-md border p-3 sm:col-span-2">
-          <div>
-            <Label htmlFor="sin-aportes-aguinaldo">Aguinaldo sin aportes</Label>
-            <p className="text-sm text-muted-foreground">
-              Si está activado, las horas extras sin BPS —y el sueldo de los meses en que no
-              aporta— generan aguinaldo en la tabla informal, sin descuentos ni prima por
-              presentismo. Apagado, el aguinaldo solo lleva la parte con aportes.
-            </p>
-          </div>
-          <Switch
-            id="sin-aportes-aguinaldo"
-            checked={datos.sinAportesGeneraAguinaldo}
-            onCheckedChange={(v) => cambiar('sinAportesGeneraAguinaldo', v)}
-            disabled={deshabilitado}
-          />
-        </div>
       </div>
 
       {!soloLectura ? (

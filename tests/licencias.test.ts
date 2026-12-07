@@ -436,16 +436,22 @@ describe('tramos por año de origen (§4.15.5)', () => {
 
 // ── Valorización (§7.11) ──────────────────────────────────────────────────────
 
+/** La configuración de pago del mes (§7.11): por defecto aporta, así que genera vacacional y complemento. */
+type ConfigDePago = { aportaBps: boolean; generaVacacional: boolean; llevaComplemento: boolean }
+const APORTA: ConfigDePago = { aportaBps: true, generaVacacional: true, llevaComplemento: true }
+
 const valores = (
   valorHora: number,
   negro: number | null = null,
   salario = 60000,
   conceptos: ConceptoBpsResuelto[] = [],
+  config: ConfigDePago = APORTA,
 ) => () => ({
   salario: D(salario),
-  conceptosBps: conceptos,
+  conceptosBps: config.aportaBps ? conceptos : [],
   valorHora: D(valorHora),
   valorHoraNegro: negro === null ? null : D(negro),
+  ...config,
 })
 const unTramo = (desde: string, hasta: string, anioOrigen = 2025) =>
   repartirDiasEnTramos(diasHabilesDeLicencia(f(desde), f(hasta), []), [
@@ -463,15 +469,17 @@ describe('25. salario vacacional (§7.11)', () => {
     const grupos = agruparDias(unTramo('2026-04-06', '2026-04-28'), valores(0, null, 60000, [conceptoBps('Jubilatorio', 15)]))
     const r = calcularSalarioVacacional({
       grupos,
-      aportaBps: true,
       promedios: sinPromedios,
-      incluirHorasSinBps: false,
     })
     // bruto 2000 × 20 = 40000; descuento 6000; líquido 34000 = (60000 − 9000) / 30 × 20.
     expect(r.renglones).toHaveLength(1)
     expect(r.renglones[0]!.bruto.toString()).toBe('40000')
     expect(r.renglones[0]!.descuentos[0]!.importe.toString()).toBe('6000')
-    expect(r.totalFormal.toString()).toBe('34000')
+    // + complementario del 15 % (año de origen 2025): 34000 × 0,15 = 5100.
+    expect(r.complementarios.map((c) => [c.tabla, c.base.toString(), c.importe.toString()])).toEqual([
+      ['FORMAL', '34000', '5100'],
+    ])
+    expect(r.totalFormal.toString()).toBe('39100')
     expect(r.totalInformal.toString()).toBe('0')
   })
 
@@ -482,9 +490,7 @@ describe('25. salario vacacional (§7.11)', () => {
     ) // 11 días hábiles
     const r = calcularSalarioVacacional({
       grupos,
-      aportaBps: true,
       promedios: sinPromedios,
-      incluirHorasSinBps: false,
     })
     const [r1] = r.renglones
     const suma = r1!.descuentos.reduce((a, d) => a.plus(d.importe), D(0))
@@ -507,14 +513,12 @@ describe('25. salario vacacional (§7.11)', () => {
     const grupos = agruparDias(unTramo('2026-04-06', '2026-04-11'), valores(300)) // 6 días
     const r = calcularSalarioVacacional({
       grupos,
-      aportaBps: true,
       promedios: new Map([[2025, promedio]]),
-      incluirHorasSinBps: false,
     })
     // jornal = 2000 + 300 × (2/3 × 2 + 1/3 × 2,5) = 2000 + 300 × 2,1666… = 2650
     expect(r.renglones[0]!.jornalHorasExtras.toDecimalPlaces(2).toString()).toBe('650')
     expect(r.renglones[0]!.horasMensuales.toString()).toBe('30')
-    expect(r.totalFormal.toString()).toBe('15900')
+    expect(r.totalFormal.toString()).toBe('18285') // 15900 + 15 %
   })
 
   it('el sueldo y el valor hora son los de cada día: una licencia que cruza un aumento da dos renglones', () => {
@@ -530,8 +534,8 @@ describe('25. salario vacacional (§7.11)', () => {
     // El aumento de enero sube el sueldo y el valor hora: cada día se valoriza con el de su mes.
     const grupos = agruparDias(dias, (fecha) =>
       fecha.getUTCFullYear() === 2025
-        ? { salario: D(60000), conceptosBps: [], valorHora: D(300), valorHoraNegro: null }
-        : { salario: D(66000), conceptosBps: [], valorHora: D(330), valorHoraNegro: null },
+        ? { salario: D(60000), conceptosBps: [], valorHora: D(300), valorHoraNegro: null, ...APORTA }
+        : { salario: D(66000), conceptosBps: [], valorHora: D(330), valorHoraNegro: null, ...APORTA },
     )
     expect(grupos.map((g) => [g.valorHora.toString(), g.dias.toString()])).toEqual([
       ['300', '3'],
@@ -539,9 +543,7 @@ describe('25. salario vacacional (§7.11)', () => {
     ])
     const r = calcularSalarioVacacional({
       grupos,
-      aportaBps: true,
       promedios: new Map([[2025, promedio]]),
-      incluirHorasSinBps: false,
     })
     expect(r.renglones.map((x) => x.liquido.toString())).toEqual(['6900', '7590']) // (2000+300)×3, (2200+330)×3
   })
@@ -559,19 +561,17 @@ describe('25. salario vacacional (§7.11)', () => {
     ) // 5 días
     const con = calcularSalarioVacacional({
       grupos,
-      aportaBps: true,
       promedios: new Map([[2025, promedio]]),
-      incluirHorasSinBps: true,
     })
     expect(con.sinBps).toHaveLength(1)
     expect(con.sinBps[0]!.importe.toString()).toBe('2500') // 250 × 2 × 5
-    expect(con.totalInformal.toString()).toBe('2500')
-    expect(con.totalFormal.toString()).toBe('8500') // (2000 × 5) − 15 %
+    // Cada tabla lleva su complementario: 2500 → 375 y 8500 → 1275.
+    expect(con.totalInformal.toString()).toBe('2875')
+    expect(con.totalFormal.toString()).toBe('9775') // (2000 × 5) − 15 %, + 15 %
+    // Sin el switch encendido en los meses de las horas, el promedio llega sin horas sin BPS.
     const sin = calcularSalarioVacacional({
       grupos,
-      aportaBps: true,
-      promedios: new Map([[2025, promedio]]),
-      incluirHorasSinBps: false,
+      promedios: new Map([[2025, { ...promedio, sinBps: [] }]]),
     })
     expect(sin.sinBps).toEqual([])
     expect(sin.totalInformal.toString()).toBe('0')
@@ -586,12 +586,13 @@ describe('25. salario vacacional (§7.11)', () => {
       conceptosBps: [],
       valorHora: D(fecha.getUTCMonth() >= 6 ? 315 : 300),
       valorHoraNegro: null,
+      ...APORTA,
     }))
     expect(grupos.map((g) => [g.anioOrigen, g.salario.toString(), g.dias.toString()])).toEqual([
       [2025, '60000', '2'],
       [2025, '63000', '4'],
     ])
-    const r = calcularSalarioVacacional({ grupos, aportaBps: true, promedios: sinPromedios, incluirHorasSinBps: false })
+    const r = calcularSalarioVacacional({ grupos, promedios: sinPromedios })
     expect(r.renglones.map((x) => x.liquido.toString())).toEqual(['4000', '8400'])
   })
 
@@ -604,8 +605,9 @@ describe('25. salario vacacional (§7.11)', () => {
       conceptosBps: [conceptoBps('Jubilatorio', fecha.getUTCFullYear() === 2025 ? 15 : 10)],
       valorHora: D(300),
       valorHoraNegro: null,
+      ...APORTA,
     }))
-    const r = calcularSalarioVacacional({ grupos, aportaBps: true, promedios: sinPromedios, incluirHorasSinBps: false })
+    const r = calcularSalarioVacacional({ grupos, promedios: sinPromedios })
     // 2 días a 2000: bruto 4000 − 15 % = 3400 en diciembre; 4000 − 10 % = 3600 en enero.
     expect(r.renglones.map((x) => x.liquido.toString())).toEqual(['3400', '3600'])
   })
@@ -620,50 +622,188 @@ describe('25. salario vacacional (§7.11)', () => {
     // Los conceptos BPS del mes no se aplican: no aporta.
     const grupos = agruparDias(
       unTramo('2026-04-06', '2026-04-10'),
-      valores(300, 250, 60000, [conceptoBps('Jubilatorio', 15)]),
+      valores(300, 250, 60000, [conceptoBps('Jubilatorio', 15)], {
+        aportaBps: false,
+        generaVacacional: true,
+        llevaComplemento: true,
+      }),
     ) // 5 días
     const r = calcularSalarioVacacional({
       grupos,
-      aportaBps: false,
       promedios: new Map([[2025, promedio]]),
-      incluirHorasSinBps: true,
     })
-    expect(r.tablaDeRenglones).toBe('INFORMAL')
+    expect(r.renglones.every((x) => x.tabla === 'INFORMAL')).toBe(true)
     expect(r.renglones[0]!.descuentos).toEqual([])
     expect(r.renglones[0]!.liquido.toString()).toBe('10000') // 2000 × 5, sin descuentos
     expect(r.totalFormal.toString()).toBe('0')
-    expect(r.totalInformal.toString()).toBe('12500') // + 250 × 2 × 5 de horas sin BPS
+    // 10000 + 250 × 2 × 5 de horas sin BPS = 12500, más su 15 % en la misma tabla única.
+    expect(r.totalInformal.toString()).toBe('14375')
 
     const lineas = lineasDeSalarioVacacional(r)
     expect(lineas.every((l) => l.tabla === 'INFORMAL')).toBe(true)
     expect(lineas.filter((l) => l.codigo === 'TOTAL')).toHaveLength(1)
-    expect(lineas.at(-1)!.importe.toString()).toBe('12500')
+    expect(lineas.at(-1)!.importe.toString()).toBe('14375')
   })
 
   it('con aportes las líneas van a la tabla formal y las horas sin BPS a la informal', () => {
     const grupos = agruparDias(unTramo('2026-04-06', '2026-04-10'), valores(300, 250))
     const r = calcularSalarioVacacional({
       grupos,
-      aportaBps: true,
       promedios: new Map([
         [2025, { anio: 2025, diasTrabajados: 300, conBps: [], sinBps: [{ recargoPct: 0, horasDiarias: D(1) }] }],
       ]),
-      incluirHorasSinBps: true,
     })
     const lineas = lineasDeSalarioVacacional(r)
-    expect(lineas.filter((l) => l.tabla === 'FORMAL').map((l) => l.codigo)).toEqual(['SALARIO_VACACIONAL', 'TOTAL'])
-    expect(lineas.filter((l) => l.tabla === 'INFORMAL').map((l) => l.codigo)).toEqual(['SV_SIN_BPS', 'TOTAL'])
+    expect(lineas.filter((l) => l.tabla === 'FORMAL').map((l) => l.codigo)).toEqual([
+      'SALARIO_VACACIONAL',
+      'SV_COMPLEMENTARIO',
+      'TOTAL',
+    ])
+    expect(lineas.filter((l) => l.tabla === 'INFORMAL').map((l) => l.codigo)).toEqual([
+      'SV_SIN_BPS',
+      'SV_COMPLEMENTARIO',
+      'TOTAL',
+    ])
   })
 
   it('sin días trabajados o sin horas extras el jornal de horas extras vale 0', () => {
     const grupos = agruparDias(unTramo('2026-04-06', '2026-04-10'), valores(300))
     const r = calcularSalarioVacacional({
       grupos,
-      aportaBps: true,
       promedios: new Map([[2025, promedioAnual({ anio: 2025, diasTrabajados: 0, horasExtras: [], feriados: [], regimenDe: () => null })]]),
-      incluirHorasSinBps: false,
     })
+    expect(r.totalFormal.toString()).toBe('11500')
+  })
+})
+
+describe('39. salario vacacional complementario del 15 % (§7.11)', () => {
+  const calcular = (grupos: ReturnType<typeof agruparDias>, conSinBps = false) =>
+    calcularSalarioVacacional({
+      grupos,
+      promedios: new Map([
+        [
+          2025,
+          {
+            anio: 2025,
+            diasTrabajados: 300,
+            conBps: [],
+            sinBps: conSinBps ? [{ recargoPct: 0, horasDiarias: D(1) }] : [],
+            sinBpsIncluido: conSinBps,
+          },
+        ],
+      ]),
+    })
+
+  it('93. 10 días del 2025 con jornal líquido de $1.000: vacacional $10.000, complementario $1.500 en su línea', () => {
+    // salario 30.000 → jornal 1.000; lunes 6/4 al jueves 16/4 = 10 días hábiles (el sábado cuenta, el domingo no).
+    const r = calcular(agruparDias(unTramo('2026-04-06', '2026-04-16'), valores(0, null, 30000)))
+    expect(r.renglones[0]!.liquido.toString()).toBe('10000')
+    expect(r.complementarios).toHaveLength(1)
+    expect(r.complementarios[0]!.importe.toString()).toBe('1500')
+    expect(r.totalFormal.toString()).toBe('11500')
+
+    const lineas = lineasDeSalarioVacacional(r)
+    const complementaria = lineas.find((l) => l.codigo === 'SV_COMPLEMENTARIO')!
+    expect(complementaria.tabla).toBe('FORMAL')
+    expect(complementaria.importe.toString()).toBe('1500')
+    expect(complementaria.descripcion).toContain('convenio 19/04/2016')
+    expect(lineas.at(-1)!.importe.toString()).toBe('11500')
+  })
+
+  it('94. con horas extras sin BPS incluidas, la tabla informal lleva su salario vacacional y su 15 %', () => {
+    const grupos = agruparDias(unTramo('2026-04-06', '2026-04-16'), valores(0, 200, 30000))
+    const r = calcular(grupos, true)
+    // 200 × 1 h × 10 días = 2000 en la informal; 15 % = 300. La formal: 10000 y 1500.
+    expect(r.sinBps[0]!.importe.toString()).toBe('2000')
+    expect(r.complementarios.map((c) => [c.tabla, c.importe.toString()])).toEqual([
+      ['FORMAL', '1500'],
+      ['INFORMAL', '300'],
+    ])
+    expect(r.totalFormal.toString()).toBe('11500')
+    expect(r.totalInformal.toString()).toBe('2300')
+  })
+
+  it('solo lo generado desde 2016: un año de origen anterior no lo lleva, y el límite es el 2016', () => {
+    const tramos = repartirDiasEnTramos(diasHabilesDeLicencia(f('2026-04-06'), f('2026-04-16'), []), [
+      { anioOrigen: 2015, dias: D(4), adelantado: false },
+      { anioOrigen: 2016, dias: D(6), adelantado: false },
+    ])
+    const r = calcular(agruparDias(tramos, valores(0, null, 30000)))
+    // 4 días de 2015 (4000) no lo llevan; 6 de 2016 (6000) sí: 900.
+    expect(r.totalFormal.toString()).toBe(String(10000 + 900))
+    expect(r.complementarios[0]!.base.toString()).toBe('6000')
+  })
+
+  it('sin tramos de 2016 en adelante no hay línea de complementario', () => {
+    const r = calcular(agruparDias(unTramo('2026-04-06', '2026-04-16', 2015), valores(0, null, 30000)))
+    expect(r.complementarios).toEqual([])
     expect(r.totalFormal.toString()).toBe('10000')
+    expect(lineasDeSalarioVacacional(r).map((l) => l.codigo)).toEqual(['SALARIO_VACACIONAL', 'TOTAL'])
+  })
+
+  it('sin aportes y con el vacacional apagado, el tramo no genera nada', () => {
+    const apagado: ConfigDePago = { aportaBps: false, generaVacacional: false, llevaComplemento: false }
+    const r = calcular(agruparDias(unTramo('2026-04-06', '2026-04-16'), valores(0, null, 30000, [], apagado)))
+    expect(r.renglones).toEqual([])
+    expect(r.sinVacacional).toHaveLength(1)
+    expect(r.sinVacacional[0]!.dias.toString()).toBe('10')
+    expect(r.totalFormal.toString()).toBe('0')
+    expect(r.totalInformal.toString()).toBe('0')
+  })
+
+  it('sin aportes, con el vacacional encendido y el complemento apagado, no lleva el 15 %', () => {
+    const sinComplemento: ConfigDePago = { aportaBps: false, generaVacacional: true, llevaComplemento: false }
+    const r = calcular(agruparDias(unTramo('2026-04-06', '2026-04-16'), valores(0, null, 30000, [], sinComplemento)))
+    expect(r.renglones[0]!.tabla).toBe('INFORMAL')
+    expect(r.complementarios).toEqual([])
+    expect(r.totalInformal.toString()).toBe('10000')
+    expect(r.totalFormal.toString()).toBe('0')
+  })
+
+  it('sin aportes, con vacacional y complemento encendidos, el 15 % va a la tabla informal', () => {
+    const completo: ConfigDePago = { aportaBps: false, generaVacacional: true, llevaComplemento: true }
+    const r = calcular(agruparDias(unTramo('2026-04-06', '2026-04-16'), valores(0, null, 30000, [], completo)))
+    expect(r.complementarios.map((c) => [c.tabla, c.importe.toString()])).toEqual([['INFORMAL', '1500']])
+    expect(r.totalInformal.toString()).toBe('11500')
+    expect(r.totalFormal.toString()).toBe('0')
+  })
+
+  it('una licencia que cruza un cambio de aporte se parte en tramos, cada uno con su tabla', () => {
+    // Del jueves 30/4 al martes 5/5: abril aporta (1 día: el jueves) y mayo no aporta (4: vie, sáb, lun y mar).
+    const dias = repartirDiasEnTramos(diasHabilesDeLicencia(f('2026-04-30'), f('2026-05-05'), []), [
+      { anioOrigen: 2025, dias: D(5), adelantado: false },
+    ])
+    const grupos = agruparDias(dias, (fecha) =>
+      valores(0, null, 30000, [], fecha.getUTCMonth() === 3
+        ? APORTA
+        : { aportaBps: false, generaVacacional: true, llevaComplemento: false })(),
+    )
+    expect(grupos.map((g) => [g.aportaBps, g.dias.toString()])).toEqual([
+      [true, '1'],
+      [false, '4'],
+    ])
+    const r = calcular(grupos)
+    expect(r.renglones.map((x) => [x.tabla, x.liquido.toString()])).toEqual([
+      ['FORMAL', '1000'],
+      ['INFORMAL', '4000'],
+    ])
+    // El 15 % solo de lo que aporta: 1000 → 150.
+    expect(r.complementarios.map((c) => [c.tabla, c.importe.toString()])).toEqual([['FORMAL', '150']])
+    expect(r.totalFormal.toString()).toBe('1150')
+    expect(r.totalInformal.toString()).toBe('4000')
+    const lineas = lineasDeSalarioVacacional(r)
+    expect(lineas.filter((l) => l.codigo === 'TOTAL').map((l) => [l.tabla, l.importe.toString()])).toEqual([
+      ['FORMAL', '1150'],
+      ['INFORMAL', '4000'],
+    ])
+  })
+
+  it('la licencia adelantada también lo lleva si su año de origen es de 2016 en adelante', () => {
+    const tramos = repartirDiasEnTramos(diasHabilesDeLicencia(f('2026-04-06'), f('2026-04-10'), []), [
+      { anioOrigen: 2026, dias: D(5), adelantado: true },
+    ])
+    const r = calcular(agruparDias(tramos, valores(0, null, 30000)))
+    expect(r.complementarios[0]!.importe.toString()).toBe('750') // 5000 × 15 %
   })
 })
 
@@ -783,7 +923,6 @@ describe('horas extras de licencia en el sueldo (§6.2 pasos 3.2 y 1.1)', () => 
     const r = renglonesDeHorasExtrasDeLicencia({
       grupos: agruparDias(dias, valores(300, 250)),
       promedios: new Map([[2025, promedio]]),
-      incluirHorasSinBps: true,
     })
     // 2024 no tiene promedio: sin renglón. 2025: 300 × 2 × 0,5 = 300 por día × 3 días.
     expect(r.conBps.map((x) => [x.anioOrigen, x.dias.toString(), x.importe.toString()])).toEqual([[2025, '3', '900']])
@@ -792,10 +931,10 @@ describe('horas extras de licencia en el sueldo (§6.2 pasos 3.2 y 1.1)', () => 
 
   it('sin la marca del empleado no hay renglón de horas sin BPS', () => {
     const dias = unTramo('2026-04-06', '2026-04-10')
+    // Sin el switch encendido en los meses de las horas, el promedio llega sin horas sin BPS.
     const r = renglonesDeHorasExtrasDeLicencia({
       grupos: agruparDias(dias, valores(300, 250)),
-      promedios: new Map([[2025, promedio]]),
-      incluirHorasSinBps: false,
+      promedios: new Map([[2025, { ...promedio, sinBps: [] }]]),
     })
     expect(r.sinBps).toEqual([])
     expect(r.conBps).toHaveLength(1)
@@ -821,7 +960,7 @@ describe('liquidación mensual con días de licencia (§6.2 pasos 3.2 y 1.1)', (
     const r = calcularLiquidacionMensual(
       entradaBase({
         diasLicencia: diasDeLicencia(f('2026-04-06'), f('2026-04-10')),
-        horasExtrasDeLicencia: { dias, promedios, incluirSinBps: false },
+        horasExtrasDeLicencia: { dias, promedios: promedios.map((p) => ({ ...p, sinBps: [] })) },
       }),
     )
     const renglones = r.lineas.filter((l) => l.codigo === 'HE_LICENCIA')
@@ -835,11 +974,15 @@ describe('liquidación mensual con días de licencia (§6.2 pasos 3.2 y 1.1)', (
     expect(r.materiaGravada.toString()).toBe('67500')
   })
 
-  it('las horas sin BPS van a la informal solo si el empleado las incluye', () => {
+  it('las horas sin BPS van a la informal solo si estaba encendido el switch cuando se hicieron', () => {
+    // El switch se resuelve al armar los promedios: apagado, llegan sin horas sin BPS.
     const entrada = (incluirSinBps: boolean) =>
       entradaBase({
         valorHoraNegro: D(400),
-        horasExtrasDeLicencia: { dias, promedios, incluirSinBps },
+        horasExtrasDeLicencia: {
+          dias,
+          promedios: incluirSinBps ? promedios : promedios.map((p) => ({ ...p, sinBps: [] })),
+        },
       })
     expect(calcularLiquidacionMensual(entrada(false)).lineas.some((l) => l.codigo === 'HE_SIN_BPS_LICENCIA')).toBe(false)
     const r = calcularLiquidacionMensual(entrada(true))

@@ -13,8 +13,9 @@
  *  3. una liquidación de tipo `SALARIO_VACACIONAL` en estado `CONFIRMADA`;
  *  4. el asiento `LIQUIDACION` de cada libro con importe, al haber.
  *
- * Los pasos 3 y 4 no ocurren si en el mes de `fecha_desde` el empleado no aporta al BPS y no tiene
- * encendido `sin_aportes_genera_salario_vacacional`; si lo tiene, el vacacional va al libro informal.
+ * Los pasos 3 y 4 no ocurren si ningún tramo de la licencia genera salario vacacional. Cada tramo
+ * decide con la serie del aporte de su mes: con aporte va al libro formal; sin aporte, solo si está
+ * encendido «salario vacacional sin aportes», y entonces va al libro informal.
  */
 import { revalidatePath } from 'next/cache'
 import Decimal from 'decimal.js'
@@ -203,8 +204,7 @@ export async function registrarLicencia(entrada: unknown) {
             fechaHasta: datos.fechaHasta,
             // Lo que se mostró al confirmar, incluidos los promedios de horas extras y la marca del empleado.
             resumen: JSON.parse(JSON.stringify(resumen)),
-            horasExtrasSinBpsIncluidas: evaluada.incluirHorasSinBps,
-            sinAportesGeneraSalarioVacacional: evaluada.sinAportesGeneraVacacional,
+            horasExtrasSinBpsIncluidas: resumen.incluirHorasSinBps,
           },
           lineas: lineasDeSalarioVacacional(vacacional).map((l, i) => ({ ...l, orden: i + 1 })),
         })

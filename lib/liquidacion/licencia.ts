@@ -11,10 +11,14 @@ import Decimal from 'decimal.js'
 import { prisma } from '@/lib/db/prisma'
 import { aDecimal, aDecimalOpcional, aRegimenHoras } from '@/lib/db/mapeo'
 import { ErrorNegocio } from '@/lib/acciones/resultado'
-import { aporteBpsALaFecha } from '@/lib/consultas/aporteBps'
 import { resolverConceptosBps, type FilaBpsConcepto } from '@/lib/calculo/bps'
 import { valorHoraCalculado } from '@/lib/calculo/liquidacion'
 import { vigenteEn } from '@/lib/calculo/series'
+import {
+  generaVacacional,
+  llevaComplementoVacacional,
+  type SwitchesDeAporte,
+} from '@/lib/calculo/switchesDeAporte'
 import { horasDelDia } from '@/lib/calculo/boletos'
 import {
   calcularDiasHabiles,
@@ -49,6 +53,7 @@ import {
   maxFecha,
   minFecha,
   primerDiaDelMes,
+  sumarMeses,
   ultimoDiaDelMes,
 } from '@/lib/format/dates'
 
@@ -72,7 +77,7 @@ export async function cargarAsientos(empleadoId: string): Promise<AsientoLicenci
 }
 
 type Series = {
-  aportes: { fechaVigencia: Date; aportaBps: boolean; seguroSalud: string | null }[]
+  aportes: ({ fechaVigencia: Date; aportaBps: boolean; seguroSalud: string | null } & SwitchesDeAporte)[]
   /** Todas las filas de `bps_conceptos`: se resuelven mes a mes con `resolverConceptosBps`. */
   conceptosBps: FilaBpsConcepto[]
   salarios: { fechaVigencia: Date; salario: Decimal; horasSemanales: Decimal }[]
@@ -94,6 +99,10 @@ export async function cargarSeries(empleadoId: string): Promise<Series> {
       fechaVigencia: a.fechaVigencia,
       aportaBps: a.aportaBps,
       seguroSalud: a.seguroSalud,
+      licenciaIncluyeHorasExtrasSinBps: a.licenciaIncluyeHorasExtrasSinBps,
+      sinAportesGeneraVacacional: a.sinAportesGeneraVacacional,
+      sinAportesComplementoVacacional: a.sinAportesComplementoVacacional,
+      sinAportesGeneraAguinaldo: a.sinAportesGeneraAguinaldo,
     })),
     conceptosBps: filasBps.map((f) => ({
       concepto: f.concepto,
@@ -122,22 +131,37 @@ export function salarioDelMes(series: Series, f: Date) {
   return s
 }
 
+/** El registro de la serie del aporte del mes de `f` (§5.2). Sin registro no se asume nada (§6.8). */
+export function aporteDelMes(series: Series, f: Date) {
+  const a = vigenteEn(series.aportes, f)
+  if (!a) {
+    throw new ErrorNegocio(
+      `No hay aporte a BPS vigente para ${formatearPeriodo(f)}: no se puede determinar en qué tabla va la licencia.`,
+    )
+  }
+  return a
+}
+
 /**
- * Los valores vigentes en cada día (§7.11): sueldo, valor hora, valor hora «en negro» y conceptos
- * BPS del mes de esa fecha. Sin aporte vigente ese mes no hay conceptos que aplicar (§6.3).
+ * Los valores vigentes en cada día (§7.11): sueldo, valor hora, valor hora «en negro», conceptos
+ * BPS y la configuración de pago —aporte, vacacional y complemento— del mes de esa fecha. Sin
+ * aporte ese mes no hay conceptos que aplicar (§6.3); sin registro vigente, error (§6.8).
  */
 export function valoresPorDia(series: Series): (f: Date) => ValoresDelMes {
   return (f) => {
     const salario = salarioDelMes(series, f)
     const negro = vigenteEn(series.valoresNegro, f)
-    const aporte = vigenteEn(series.aportes, f)
+    const aporte = aporteDelMes(series, f)
     return {
       salario: salario.salario,
-      conceptosBps: aporte?.aportaBps
+      conceptosBps: aporte.aportaBps
         ? resolverConceptosBps(series.conceptosBps, f, aporte.seguroSalud)
         : [],
       valorHora: valorHoraCalculado(salario),
       valorHoraNegro: negro ? negro.valor : null,
+      aportaBps: aporte.aportaBps,
+      generaVacacional: generaVacacional(aporte),
+      llevaComplemento: llevaComplementoVacacional(aporte),
     }
   }
 }
@@ -180,7 +204,7 @@ export async function armarPromedios(entrada: {
   const resultado = new Map<number, PromedioAnual>()
   const utiles = rangos.filter((r) => !r.vacio)
   for (const r of rangos.filter((x) => x.vacio)) {
-    resultado.set(r.anio, { anio: r.anio, diasTrabajados: 0, conBps: [], sinBps: [] })
+    resultado.set(r.anio, { anio: r.anio, diasTrabajados: 0, conBps: [], sinBps: [], sinBpsIncluido: false })
   }
   if (utiles.length === 0) return resultado
 
@@ -225,14 +249,39 @@ export async function armarPromedios(entrada: {
       })),
       horasExtras: extrasDelAnio,
     })
+    /*
+      §7.11 — «horas extras en la licencia» se evalúa **cuando se hicieron las horas**: una hora
+      sin BPS de marzo cuenta si en marzo el switch estaba encendido, sin importar cuándo se toma
+      la licencia. Los días trabajados se calculan con todas las horas: el switch no cambia el
+      denominador.
+    */
+    const incluidoEn = new Map<number, boolean>()
+    const incluyeMes = (f: Date) => {
+      const mes = primerDiaDelMes(f).getTime()
+      let v = incluidoEn.get(mes)
+      if (v === undefined) {
+        v = aporteDelMes(entrada.series, f).licenciaIncluyeHorasExtrasSinBps
+        incluidoEn.set(mes, v)
+      }
+      return v
+    }
+    const horasDelPromedio = extrasDelAnio.filter((h) => h.conBps || incluyeMes(h.fecha))
+    let sinBpsIncluido = false
+    for (let m = primerDiaDelMes(r.desde); m.getTime() <= r.hasta.getTime(); m = sumarMeses(m, 1)) {
+      if (vigenteEn(entrada.series.aportes, m)?.licenciaIncluyeHorasExtrasSinBps) {
+        sinBpsIncluido = true
+        break
+      }
+    }
     resultado.set(
       r.anio,
       promedioAnual({
         anio: r.anio,
         diasTrabajados,
-        horasExtras: extrasDelAnio,
+        horasExtras: horasDelPromedio,
         feriados: feriadosCalculo,
         regimenDe,
+        sinBpsIncluido,
       }),
     )
   }
@@ -251,16 +300,13 @@ export type LicenciaEvaluada = {
   grupos: GrupoDeDias[]
   /** El promedio de horas extras de cada año de origen que interviene. */
   promedios: PromedioAnual[]
-  incluirHorasSinBps: boolean
   /** §4.15.3 — `fecha_desde` es domingo o un día con 0 horas en el régimen vigente. */
   comienzaEnDescanso: boolean
-  /** Aporte a BPS en el mes de `fecha_desde` (§4.4.1). */
-  aportaBps: boolean
-  /** `sin_aportes_genera_salario_vacacional` del empleado (§4.2): solo importa si no aporta. */
-  sinAportesGeneraVacacional: boolean
+  /** Los tramos que no generan salario vacacional: sin aporte y con el switch apagado (§7.11). */
+  sinVacacional: SalarioVacacionalCalculado['sinVacacional']
   /**
-   * `null` si en el mes de `fecha_desde` no aporta y el empleado no cobra vacacional sin aportes
-   * (§7.11): la licencia descuenta días y nada más.
+   * `null` si ningún tramo genera salario vacacional (§7.11): la licencia descuenta días y nada
+   * más. Cada tramo decide con la configuración de pago vigente en su mes.
    */
   vacacional: SalarioVacacionalCalculado | null
 }
@@ -277,34 +323,15 @@ export async function evaluarLicencia(
 ): Promise<LicenciaEvaluada> {
   const empleado = await prisma.empleado.findUniqueOrThrow({
     where: { id: empleadoId },
-    select: {
-      fechaIngreso: true,
-      fechaEgreso: true,
-      licenciaIncluyeHorasExtrasSinBps: true,
-      sinAportesGeneraSalarioVacacional: true,
-    },
+    select: { fechaIngreso: true, fechaEgreso: true },
   })
-  const periodo = primerDiaDelMes(fechaDesde)
 
-  const [feriados, asientos, series, aporte, corte] = await Promise.all([
+  const [feriados, asientos, series, corte] = await Promise.all([
     prisma.feriado.findMany({ where: { fecha: { gte: fechaDesde, lte: fechaHasta } } }),
     cargarAsientos(empleadoId),
     cargarSeries(empleadoId),
-    // §4.4.1 — el aporte va resuelto al mismo mes que el salario: el de `fecha_desde`.
-    aporteBpsALaFecha(empleadoId, periodo),
     ultimoDiaLiquidado(empleadoId),
   ])
-
-  /*
-    Sin aporte registrado no se elige la tabla. Tomarlo como «no aporta» mandaría el salario
-    vacacional entero al libro informal de alguien que sí aporta, y el asiento queda grabado:
-    es de las cosas que no se arreglan sin anular la liquidación.
-  */
-  if (!aporte) {
-    throw new ErrorNegocio(
-      'La empleada no tiene ningún aporte a BPS registrado: no se puede determinar en qué tabla va el salario vacacional.',
-    )
-  }
 
   const desglose = calcularDiasHabiles(fechaDesde, fechaHasta, feriados)
   const diasHabiles = diasHabilesDeLicencia(fechaDesde, fechaHasta, feriados)
@@ -347,7 +374,8 @@ export async function evaluarLicencia(
     series,
   })
 
-  const incluirHorasSinBps = empleado.licenciaIncluyeHorasExtrasSinBps
+  // §7.11 — la tabla, el vacacional y el complemento se deciden por tramo (`valoresDe` ya los trae).
+  const calculo = calcularSalarioVacacional({ grupos, promedios })
   const regimenAlComienzo = vigenteEn(series.regimenes, fechaDesde)?.regimen
   const sinHorasEseDia = regimenAlComienzo ? horasDelDia(regimenAlComienzo, fechaDesde).isZero() : false
 
@@ -359,19 +387,9 @@ export async function evaluarLicencia(
     dias,
     grupos,
     promedios: [...promedios.values()],
-    incluirHorasSinBps,
     comienzaEnDescanso: esDomingo(fechaDesde) || sinHorasEseDia,
-    aportaBps: aporte.aportaBps,
-    sinAportesGeneraVacacional: empleado.sinAportesGeneraSalarioVacacional,
-    vacacional:
-      aporte.aportaBps || empleado.sinAportesGeneraSalarioVacacional
-        ? calcularSalarioVacacional({
-            grupos,
-            aportaBps: aporte.aportaBps,
-            promedios,
-            incluirHorasSinBps,
-          })
-        : null,
+    sinVacacional: calculo.sinVacacional,
+    vacacional: calculo.renglones.length > 0 ? calculo : null,
   }
 }
 
@@ -381,7 +399,6 @@ export type HorasExtrasDeLicenciaDelMes = {
   /** Los días hábiles de licencia del mes, cada uno con su año de origen (§4.15.5). */
   dias: DiaDeTramo[]
   promedios: PromedioAnual[]
-  incluirSinBps: boolean
 }
 
 /**
@@ -393,7 +410,6 @@ export async function armarHorasExtrasDeLicencia(entrada: {
   empleadoId: string
   fechaIngreso: Date
   fechaEgreso: Date | null
-  incluirSinBps: boolean
   desde: Date
   hasta: Date
   /** Las licencias que se superponen con el mes, ya leídas por quien llama. */
@@ -441,6 +457,6 @@ export async function armarHorasExtrasDeLicencia(entrada: {
     series,
   })
 
-  return { dias, promedios: [...promedios.values()], incluirSinBps: entrada.incluirSinBps }
+  return { dias, promedios: [...promedios.values()] }
 }
 

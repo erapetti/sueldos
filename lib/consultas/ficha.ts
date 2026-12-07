@@ -222,6 +222,10 @@ export async function datosDeFicha(empleadoId: string) {
       aportaBps: a.aportaBps,
       seguroSalud: a.seguroSalud,
       seguroSaludDescripcion: descripcionSeguroSalud(a.seguroSalud),
+      licenciaIncluyeHorasExtrasSinBps: a.licenciaIncluyeHorasExtrasSinBps,
+      sinAportesGeneraVacacional: a.sinAportesGeneraVacacional,
+      sinAportesComplementoVacacional: a.sinAportesComplementoVacacional,
+      sinAportesGeneraAguinaldo: a.sinAportesGeneraAguinaldo,
     })),
     cobraBoletos: cobraBoletos.map((c) => ({
       id: c.id,

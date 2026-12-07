@@ -121,12 +121,6 @@ model Empleado {
   fechaEgreso    DateTime? @map("fecha_egreso") @db.Date
   /// false = no aparece en /empleados, sí en /empleados/todos (§8.3, §8.7)
   visible        Boolean   @default(true)
-  /// §4.2, §7.11: si las horas extras sin BPS entran en el jornal de licencia y en el salario vacacional
-  licenciaIncluyeHorasExtrasSinBps Boolean @default(false) @map("licencia_incluye_horas_extras_sin_bps")
-  /// §7.11, §7.13: si la empleada que no aporta cobra igual salario vacacional, en la tabla informal
-  sinAportesGeneraSalarioVacacional Boolean @default(false) @map("sin_aportes_genera_salario_vacacional")
-  /// §4.2, §7.7: si el trabajo pagado sin aportes genera aguinaldo, en la tabla informal
-  sinAportesGeneraAguinaldo Boolean @default(false) @map("sin_aportes_genera_aguinaldo")
 
   creadoEn      DateTime @default(now()) @map("creado_en") @db.DateTime(3)
   creadoPor     String?  @map("creado_por") @db.Char(36)
@@ -246,6 +240,16 @@ model EmpleadoAporteBps {
   aportaBps     Boolean  @map("aporta_bps")
   /// Código del Anexo A. Solo tiene efecto si aportaBps = true.
   seguroSalud   String?  @map("seguro_salud") @db.VarChar(4)
+  /// §7.11 — si la licencia suma al jornal las horas extras sin BPS. La vigencia se refiere a
+  /// cuándo se hicieron las horas, no a cuándo se toma la licencia. Independiente del aporte.
+  licenciaIncluyeHorasExtrasSinBps Boolean @default(false) @map("licencia_incluye_horas_extras_sin_bps")
+  /// §7.11 — si quien no aporta cobra igual salario vacacional (tabla informal). Con aporte: true.
+  sinAportesGeneraVacacional Boolean @default(false) @map("sin_aportes_genera_vacacional")
+  /// §7.11 — si ese vacacional sin aportes lleva el complemento del 15 %. Solo tiene efecto con
+  /// `sinAportesGeneraVacacional`. Con aporte: true.
+  sinAportesComplementoVacacional Boolean @default(false) @map("sin_aportes_complemento_vacacional")
+  /// §7.7 — si el trabajo pagado sin aportes genera aguinaldo (tabla informal). Con aporte: true.
+  sinAportesGeneraAguinaldo Boolean @default(false) @map("sin_aportes_genera_aguinaldo")
 
   creadoEn      DateTime @default(now()) @map("creado_en") @db.DateTime(3)
   creadoPor     String?  @map("creado_por") @db.Char(36)

@@ -7,6 +7,7 @@
 import 'dotenv/config'
 import { PrismaMariaDb } from '@prisma/adapter-mariadb'
 import { PrismaClient } from '../lib/db/generated/client'
+import { SWITCHES_DEL_ALTA } from '../lib/calculo/switchesDeAporte'
 
 const url = process.env.DATABASE_URL
 if (!url) throw new Error('Falta la variable de entorno DATABASE_URL')
@@ -225,6 +226,8 @@ async function datosDemo() {
         aportaBps: demo.aportaBps,
         // §4.2 — el seguro de salud solo tiene efecto si aporta BPS.
         seguroSalud: demo.aportaBps ? demo.seguroSalud : null,
+        // §7.7, §7.11 — con aporte rigen vacacional, complemento y aguinaldo; sin aporte, apagados.
+        ...SWITCHES_DEL_ALTA(demo.aportaBps),
         ...aud,
       },
     })

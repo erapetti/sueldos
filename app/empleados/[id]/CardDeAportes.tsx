@@ -1,0 +1,186 @@
+'use client'
+
+/**
+ * «Aportes a BPS y pagos sin aportes» (§4.4.1, §7.7, §7.11): el aporte, el seguro de salud y los
+ * switches que solo importan cuando no se aporta, juntos en un solo registro con vigencia —siempre
+ * un día 1—. Una sola tabla de detalle y un solo formulario que los registra a la vez.
+ */
+import { Badge } from '@/components/ui/badge'
+import { Switch } from '@/components/ui/switch'
+import { ItemDeSerie } from '@/components/dominio/ItemDeSerie'
+import { Tabla, type Columna } from '@/components/dominio/Tabla'
+import { formatearFecha, parseFechaISO } from '@/lib/format/dates'
+import { mesEnCursoISO, proximoDespuesDe, vigenteA } from '@/lib/series/vigencia'
+import { FormularioSeries, type VigenciaDeAporte } from './FormularioSeries'
+
+export type AporteBps = VigenciaDeAporte & {
+  id: string
+  fechaVigencia: string
+  seguroSaludDescripcion: string | null
+}
+
+const SiNo = ({ valor }: { valor: boolean }) => (
+  <Badge variant={valor ? 'secondary' : 'outline'}>{valor ? 'Sí' : 'No'}</Badge>
+)
+
+const COLUMNAS: Columna<AporteBps>[] = [
+  { clave: 'vigencia', etiqueta: 'Vigente desde', className: 'tabular', celda: (a) => a.fechaVigencia },
+  { clave: 'aporta', etiqueta: 'Aporta BPS', celda: (a) => <SiNo valor={a.aportaBps} /> },
+  {
+    clave: 'seguro',
+    etiqueta: 'Seguro de salud',
+    /*
+      El texto del Anexo A y no el código: «15» no le dice nada a nadie. El código queda en el
+      `title`. Los textos pasan los 200 caracteres, así que esta columna envuelve; el mínimo es
+      para el teléfono, donde sin él se comprime a un hilo.
+    */
+    className: 'min-w-[18rem] whitespace-normal',
+    celda: (a) =>
+      a.seguroSalud ? (
+        <span title={`Código ${a.seguroSalud}`}>{a.seguroSaludDescripcion ?? a.seguroSalud}</span>
+      ) : (
+        // Sin aporte el seguro no tiene efecto, y el registro lo guarda en null.
+        '—'
+      ),
+  },
+  { clave: 'vacacional', etiqueta: 'Salario vacacional', celda: (a) => <SiNo valor={a.sinAportesGeneraVacacional} /> },
+  {
+    clave: 'complemento',
+    etiqueta: 'Complemento',
+    celda: (a) => <SiNo valor={a.sinAportesGeneraVacacional && a.sinAportesComplementoVacacional} />,
+  },
+  { clave: 'horas', etiqueta: 'Horas extras en la licencia', celda: (a) => <SiNo valor={a.licenciaIncluyeHorasExtrasSinBps} /> },
+  { clave: 'aguinaldo', etiqueta: 'Aguinaldo', celda: (a) => <SiNo valor={a.sinAportesGeneraAguinaldo} /> },
+]
+
+/** Una fila de lo vigente: qué es, qué decide, y su valor. */
+function FilaDeValor({
+  titulo,
+  ayuda,
+  valor,
+}: {
+  titulo: string
+  ayuda?: string
+  valor: React.ReactNode
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-2">
+      <div>
+        <p className="font-medium">{titulo}</p>
+        {ayuda ? <p className="text-sm text-muted-foreground">{ayuda}</p> : null}
+      </div>
+      <div className="shrink-0 text-right text-sm">{valor}</div>
+    </div>
+  )
+}
+
+/** Solo lectura: para cambiarlo se agrega un valor con su vigencia. */
+const Interruptor = ({ valor, etiqueta }: { valor: boolean; etiqueta: string }) => (
+  <Switch checked={valor} disabled aria-label={etiqueta} aria-readonly />
+)
+
+export function CardDeAportes({
+  empleadoId,
+  aportesBps,
+  regimenes,
+  soloLectura,
+  abiertoInicial,
+  onGuardado,
+}: {
+  empleadoId: string
+  aportesBps: AporteBps[]
+  regimenes: { fechaVigenciaISO: string; total: string }[]
+  soloLectura: boolean
+  abiertoInicial: boolean
+  onGuardado: () => void
+}) {
+  const mes = mesEnCursoISO()
+  const actual = vigenteA(aportesBps, mes)
+  const proximo = proximoDespuesDe(aportesBps, mes)
+  const aporta = actual?.aportaBps ?? false
+
+  return (
+    <ItemDeSerie
+      titulo="Aportes a BPS y pagos sin aportes"
+      abiertoInicial={abiertoInicial}
+      descripcion={
+        <>
+          Decide si la liquidación lleva descuentos de BPS y en qué libro de la cuenta corriente
+          cae (§4.9), y qué se le paga cuando no se aporta. Todos los valores rigen desde un mes
+          y se registran juntos.
+          {proximo ? (
+            <>
+              {' '}
+              <span className="font-medium text-foreground">
+                Cambio programado desde {formatearFecha(parseFechaISO(proximo.fechaVigenciaISO))}.
+              </span>
+            </>
+          ) : null}
+        </>
+      }
+      resumen={
+        actual ? (
+          <div className="divide-y">
+            <FilaDeValor
+              titulo="Aporte al BPS"
+              ayuda="Decide si la liquidación lleva descuentos de BPS."
+              valor={<Interruptor valor={actual.aportaBps} etiqueta="Aporte al BPS" />}
+            />
+            <FilaDeValor
+              titulo="Seguro de salud"
+              valor={
+                !aporta
+                  ? 'No corresponde'
+                  : actual.seguroSalud
+                    ? (actual.seguroSaludDescripcion ?? actual.seguroSalud)
+                    : 'Sin seguro'
+              }
+            />
+            <FilaDeValor
+              titulo="Salario vacacional"
+              ayuda="Con aportes se paga siempre. Sin aportes, solo si está encendido (tabla informal)."
+              valor={<Interruptor valor={actual.aportaBps || actual.sinAportesGeneraVacacional} etiqueta="Salario vacacional" />}
+            />
+            <FilaDeValor
+              titulo="Complemento del salario vacacional"
+              ayuda="El 15 % del convenio de 2016. Sin aportes, solo si se paga el salario vacacional y está encendido."
+              valor={
+                <Interruptor
+                  valor={
+                    actual.aportaBps ||
+                    (actual.sinAportesGeneraVacacional && actual.sinAportesComplementoVacacional)
+                  }
+                  etiqueta="Complemento del salario vacacional"
+                />
+              }
+            />
+            <FilaDeValor
+              titulo="Horas extras en la licencia"
+              ayuda="Suma las horas extras sin BPS al jornal de licencia. La vigencia es la de cuándo se hicieron las horas, no la de la licencia."
+              valor={<Interruptor valor={actual.licenciaIncluyeHorasExtrasSinBps} etiqueta="Horas extras en la licencia" />}
+            />
+            <FilaDeValor
+              titulo="Aguinaldo"
+              ayuda="Con aportes se paga siempre. Sin aportes, solo si está encendido (tabla informal)."
+              valor={<Interruptor valor={actual.aportaBps || actual.sinAportesGeneraAguinaldo} etiqueta="Aguinaldo" />}
+            />
+          </div>
+        ) : (
+          <p className="text-sm text-destructive">No hay ningún registro de aportes: hay que cargar uno.</p>
+        )
+      }
+    >
+      <Tabla columnas={COLUMNAS} filas={aportesBps} />
+
+      {!soloLectura ? (
+        <FormularioSeries
+          tipo="APORTE_BPS"
+          empleadoId={empleadoId}
+          regimenes={regimenes}
+          aportesBps={aportesBps}
+          onGuardado={onGuardado}
+        />
+      ) : null}
+    </ItemDeSerie>
+  )
+}

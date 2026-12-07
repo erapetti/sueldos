@@ -1,0 +1,70 @@
+'use client'
+
+/**
+ * Un ítem de «Datos › Salario»: lo que rige hoy, a la vista, y un caret que despliega el detalle
+ * —la tabla de vigencias y el formulario para agregar un valor—.
+ *
+ * **No es un acordeón**: cada ítem se abre y se cierra por su cuenta, así se pueden tener a la
+ * vista los detalles de más de uno.
+ */
+import { useId, useState, type ReactNode } from 'react'
+import { ChevronDownIcon } from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+export function ItemDeSerie({
+  titulo,
+  descripcion,
+  valorActual,
+  resumen,
+  abiertoInicial = false,
+  children,
+}: {
+  titulo: string
+  /** Qué decide este valor y desde cuándo rige. */
+  descripcion?: ReactNode
+  /** Lo vigente hoy, a la derecha del título. */
+  valorActual?: ReactNode
+  /** Debajo del encabezado y siempre visible: para el ítem que agrupa varios valores. */
+  resumen?: ReactNode
+  abiertoInicial?: boolean
+  /** El detalle: tabla de vigencias y formulario de alta. */
+  children: ReactNode
+}) {
+  const [abierto, setAbierto] = useState(abiertoInicial)
+  const idDetalle = useId()
+
+  return (
+    <section className="rounded-card border bg-card px-[22px] py-4 shadow-soft">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h2 className="text-[20px]">{titulo}</h2>
+          {descripcion ? <div className="text-sm text-muted-foreground">{descripcion}</div> : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          {valorActual ? <div className="text-right text-sm">{valorActual}</div> : null}
+          <button
+            type="button"
+            aria-expanded={abierto}
+            aria-controls={idDetalle}
+            aria-label={`${abierto ? 'Ocultar' : 'Mostrar'} el detalle de ${titulo}`}
+            onClick={() => setAbierto((previo) => !previo)}
+            className="inline-flex size-9 items-center justify-center rounded-md border hover:bg-muted"
+          >
+            <ChevronDownIcon
+              aria-hidden
+              className={cn('size-4 transition-transform', abierto && 'rotate-180')}
+            />
+          </button>
+        </div>
+      </div>
+
+      {resumen ? <div className="mt-3">{resumen}</div> : null}
+
+      {abierto ? (
+        <div id={idDetalle} className="mt-4 space-y-3 border-t pt-4">
+          {children}
+        </div>
+      ) : null}
+    </section>
+  )
+}

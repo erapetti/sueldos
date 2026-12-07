@@ -197,8 +197,8 @@ export function PantallaLiquidacion(props: {
   /** §7.7 — el ½ aguinaldo se dibuja con esta misma pantalla; sin `tipo` es la mensual. */
   tipo?: TipoPeriodo
   /**
-   * §7.7 — solo en el aguinaldo: si el empleado tiene encendido `sin_aportes_genera_aguinaldo`, para
-   * decir si la parte informal está incluida y dónde cambiarlo.
+   * §7.7 — solo en el aguinaldo: si algún mes del semestre tenía encendido `sin_aportes_genera_aguinaldo`
+   * (un valor de la serie del aporte), para decir si la parte informal está incluida y dónde cambiarlo.
    */
   aguinaldoInformalIncluido?: boolean
   puedeEditar: boolean
@@ -539,7 +539,7 @@ export function PantallaLiquidacion(props: {
               ? 'El aguinaldo sin aportes está incluido: lo que se pagó sin BPS también genera aguinaldo, en la tabla informal.'
               : 'El aguinaldo sin aportes no está incluido: solo lleva lo que se pagó con BPS.'}{' '}
             <Link
-              href={`/empleados/${props.empleadoId}?seccion=datos`}
+              href={`/empleados/${props.empleadoId}?seccion=salario&item=aportes`}
               className="underline underline-offset-2"
             >
               Cambiarlo en los datos de la empleada

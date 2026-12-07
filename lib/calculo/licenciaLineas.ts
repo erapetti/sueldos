@@ -7,9 +7,10 @@
  * liquidación completa.
  */
 import type Decimal from 'decimal.js'
-import { formatearDias, formatearNumero } from '@/lib/format/money'
+import { formatearDias, formatearImporte, formatearNumero } from '@/lib/format/money'
 import { formatearFecha } from '@/lib/format/dates'
 import type {
+  ComplementarioDeVacacional,
   RenglonDeHorasExtrasDeLicencia,
   RenglonDeVacacional,
   RenglonSinBps,
@@ -101,13 +102,31 @@ export function lineaDeSalarioVacacionalSinBps(r: RenglonSinBps, variosGrupos: b
   }
 }
 
+/**
+ * §7.11 — «Salario vacacional complementario (convenio 19/04/2016)»: el 15 % de los años de origen
+ * 2016 o posteriores, en su propia línea y no multiplicando el vacacional por 1,15, para que se
+ * vea en la liquidación y en la hoja impresa. La cantidad es la base y el valor unitario, el 15 %.
+ */
+export function lineaDeSalarioVacacionalComplementario(c: ComplementarioDeVacacional): LineaSinOrden {
+  return {
+    tabla: c.tabla,
+    codigo: CODIGOS.SALARIO_VACACIONAL_COMPLEMENTARIO,
+    descripcion: `Salario vacacional complementario (convenio 19/04/2016): ${formatearNumero(c.porcentaje)} % de ${formatearImporte(c.base)}`,
+    cantidad: null,
+    valorUnitario: null,
+    importe: c.importe,
+    signo: 1,
+  }
+}
+
 /** Todas las líneas del salario vacacional, la formal primero y la informal después, y su total por tabla. */
 export function lineasDeSalarioVacacional(c: SalarioVacacionalCalculado): LineaSinOrden[] {
   const variosFormal = repetidos(c.renglones)
   const variosInformal = repetidos(c.sinBps)
   const lineas: LineaSinOrden[] = [
-    ...c.renglones.map((r) => lineaDeSalarioVacacional(r, variosFormal.has(r.anioOrigen), c.tablaDeRenglones)),
+    ...c.renglones.map((r) => lineaDeSalarioVacacional(r, variosFormal.has(r.anioOrigen), r.tabla)),
     ...c.sinBps.map((r) => lineaDeSalarioVacacionalSinBps(r, variosInformal.has(r.anioOrigen))),
+    ...c.complementarios.map(lineaDeSalarioVacacionalComplementario),
   ]
   const total = (tabla: LineaLiquidacion['tabla'], importe: Decimal): LineaSinOrden => ({
     tabla,
@@ -120,8 +139,8 @@ export function lineasDeSalarioVacacional(c: SalarioVacacionalCalculado): LineaS
     destacada: true,
   })
   // Cada tabla con alguna línea cierra en su total. Sin aportes todo cae en la informal: una sola.
-  const formal = c.tablaDeRenglones === 'FORMAL' && c.renglones.length > 0
-  const informal = c.sinBps.length > 0 || (c.tablaDeRenglones === 'INFORMAL' && c.renglones.length > 0)
+  const formal = c.renglones.some((r) => r.tabla === 'FORMAL')
+  const informal = c.sinBps.length > 0 || c.renglones.some((r) => r.tabla === 'INFORMAL')
   if (formal) lineas.push(total('FORMAL', c.totalFormal))
   if (informal) lineas.push(total('INFORMAL', c.totalInformal))
   return lineas

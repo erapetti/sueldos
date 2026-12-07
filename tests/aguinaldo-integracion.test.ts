@@ -13,11 +13,13 @@ import {
   limpiarBase,
   saldoDeCuenta,
   type UsuarioDePrueba,
+  fijarSwitches,
 } from './apoyo/base'
 import { prisma } from '@/lib/db/prisma'
 import { fecha } from '@/lib/format/dates'
 import { anularLiquidacionConfirmada, confirmarLiquidacionMensual } from '@/actions/liquidaciones'
 import { guardarHorasExtras } from '@/actions/novedades'
+import { registrarAporteBps } from '@/actions/series'
 import { liquidacionGuardada } from '@/lib/liquidacion/guardada'
 
 let dueno: UsuarioDePrueba
@@ -80,7 +82,8 @@ describe('½ aguinaldo de diciembre', () => {
     expect(r.ok).toBe(false)
   })
 
-  it('81. confirmado con el campo encendido se reimprime igual después de apagarlo', async () => {
+  it('81. el aguinaldo confirmado se reimprime igual después de cambiar la serie del aporte', async () => {
+    // Con aporte, «aguinaldo sin aportes» rige siempre: las horas sin BPS entran sin tocar nada.
     const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
     expect(
       (
@@ -93,22 +96,44 @@ describe('½ aguinaldo de diciembre', () => {
       ).ok,
     ).toBe(true)
     await liquidarSemestre(empleado.id)
-    await prisma.empleado.update({
-      where: { id: empleado.id },
-      data: { sinAportesGeneraAguinaldo: true },
-    })
 
     expect((await aguinaldo(empleado.id, '2026-12')).ok).toBe(true)
     const fila = await prisma.liquidacion.findFirstOrThrow({ where: { tipo: 'AGUINALDO' } })
     // 10 h × $300 = $3.000 / 12 = $250 en la tabla informal.
     expect(fila.totalAPagarInformal.toString()).toBe('250')
 
-    await prisma.empleado.update({
-      where: { id: empleado.id },
-      data: { sinAportesGeneraAguinaldo: false },
+    await prisma.empleadoAporteBps.updateMany({
+      where: { empleadoId: empleado.id },
+      data: { aportaBps: false, sinAportesGeneraAguinaldo: false },
     })
     const reimpresa = await liquidacionGuardada(empleado.id, fecha(2026, 12, 1), 'AGUINALDO', fila.id)
     expect(reimpresa?.porLibro.INFORMAL.aPagar).toBe('250.00')
+  })
+})
+
+describe('aguinaldo sin aportes por mes del semestre (§7.7)', () => {
+  it('suma solo los meses en que estaba encendido «aguinaldo sin aportes» cuando se liquidaron', async () => {
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id, aportaBps: false })
+    // Apagado de junio a agosto; encendido desde septiembre.
+    expect(
+      (
+        await registrarAporteBps({
+          empleadoId: empleado.id,
+          fechaVigencia: '2026-09-01',
+          aportaBps: false,
+          sinAportesGeneraAguinaldo: true,
+        })
+      ).ok,
+    ).toBe(true)
+    await liquidarSemestre(empleado.id)
+
+    expect((await aguinaldo(empleado.id, '2026-12')).ok).toBe(true)
+    const fila = await prisma.liquidacion.findFirstOrThrow({ where: { tipo: 'AGUINALDO' } })
+    // Septiembre, octubre y noviembre: 3 × 65.000 / 12 = 16.250, en la tabla informal y sin prima.
+    expect(fila.totalAPagarInformal.toString()).toBe('16250')
+    expect(fila.totalAPagarFormal.toString()).toBe('0')
+    const snapshot = fila.snapshot as { mesesConAguinaldoInformal: string[] }
+    expect(snapshot.mesesConAguinaldoInformal).toEqual(['2026-09-01', '2026-10-01', '2026-11-01'])
   })
 })
 

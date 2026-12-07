@@ -133,7 +133,6 @@ export async function armarContextoLiquidacion(
     empleadoId,
     fechaIngreso: empleado.fechaIngreso,
     fechaEgreso: empleado.fechaEgreso,
-    incluirSinBps: empleado.licenciaIncluyeHorasExtrasSinBps,
     desde,
     hasta,
     licencias,

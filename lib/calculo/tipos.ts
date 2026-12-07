@@ -128,9 +128,8 @@ export type EntradaLiquidacion = {
    */
   horasExtrasDeLicencia?: {
     dias: DiaDeTramo[]
+    /** Con el promedio sin BPS ya filtrado por el switch de cada mes en que se hicieron las horas. */
     promedios: PromedioAnual[]
-    /** `licencia_incluye_horas_extras_sin_bps` del empleado (§4.2). */
-    incluirSinBps: boolean
   }
   /**
    * §7.6.1 — lo ya liquidado del período **por libro**: suma de `total_a_pagar_formal` y de
@@ -231,6 +230,7 @@ export const CODIGOS = {
   TOTAL: 'TOTAL',
   SALARIO_VACACIONAL: 'SALARIO_VACACIONAL',
   SALARIO_VACACIONAL_SIN_BPS: 'SV_SIN_BPS',
+  SALARIO_VACACIONAL_COMPLEMENTARIO: 'SV_COMPLEMENTARIO',
   HORAS_EXTRAS_LICENCIA: 'HE_LICENCIA',
   HORAS_EXTRAS_SIN_BPS_LICENCIA: 'HE_SIN_BPS_LICENCIA',
   /** §7.7 — la remuneración de un mes del semestre: informativa, no suma. */

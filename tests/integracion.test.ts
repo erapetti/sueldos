@@ -15,8 +15,10 @@ import {
   saldoDeCuenta,
   saldoDeDias,
   type UsuarioDePrueba,
+  fijarSwitches,
 } from './apoyo/base'
 import { prisma } from '@/lib/db/prisma'
+import Decimal from 'decimal.js'
 import { fecha } from '@/lib/format/dates'
 import { confirmarLiquidacionMensual, anularLiquidacionConfirmada } from '@/actions/liquidaciones'
 import { registrarPagoBancario, registrarPrestamo } from '@/actions/prestamos'
@@ -31,6 +33,7 @@ import { guardarHorasExtras, guardarFaltas, guardarPagoAdicional } from '@/actio
 import { borrarLicencia, registrarLicencia } from '@/actions/licencias'
 import { cambiarVisibilidad, crearEmpleado } from '@/actions/empleados'
 import { INCLUIR_PAGOS, pagoDeLiquidacion } from '@/lib/liquidacion/pago'
+import { evaluarLicencia } from '@/lib/liquidacion/licencia'
 
 let dueno: UsuarioDePrueba
 let otro: UsuarioDePrueba
@@ -733,13 +736,15 @@ describe('26. registrar una licencia crea las cuatro cosas del §7.11', () => {
     })
     expect(liquidacion.estado).toBe('CONFIRMADA')
     expect(liquidacion.periodo.toISOString().slice(0, 10)).toBe('2026-04-01')
-    // 65.000 / 30 × 11 = 23.833,33 -> 23.833
-    expect(liquidacion.totalAPagar.toString()).toBe('23833')
+    // 65.000 / 30 × 11 = 23.833,33 -> 23.833, más el complementario del 15 % (§7.11): 3.575.
+    expect(liquidacion.totalAPagar.toString()).toBe('27408')
+    const lineas = await prisma.liquidacionLinea.findMany({ where: { liquidacionId: liquidacion.id } })
+    expect(lineas.find((l) => l.codigo === 'SV_COMPLEMENTARIO')?.importe.toString()).toBe('3575')
 
     const asiento = await prisma.cuentaCorriente.findFirstOrThrow({
       where: { liquidacionId: liquidacion.id },
     })
-    expect(asiento.haber.toString()).toBe('23833')
+    expect(asiento.haber.toString()).toBe('27408')
 
     expect(await saldoDeDias(empleado.id, '2026-04-30')).toBe('9')
   })
@@ -768,9 +773,9 @@ describe('26. registrar una licencia crea las cuatro cosas del §7.11', () => {
       fechaIngreso: fecha(2025, 1, 1),
       aportaBps: false,
     })
-    await prisma.empleado.update({
-      where: { id: empleado.id },
-      data: { sinAportesGeneraSalarioVacacional: true },
+    await fijarSwitches(empleado.id, {
+      sinAportesGeneraVacacional: true,
+      sinAportesComplementoVacacional: true,
     })
 
     const r = await registrarLicencia({
@@ -784,14 +789,14 @@ describe('26. registrar una licencia crea las cuatro cosas del §7.11', () => {
       where: { empleadoId: empleado.id, tipo: 'SALARIO_VACACIONAL' },
       include: { lineas: { orderBy: { orden: 'asc' } } },
     })
-    // 65.000 / 30 × 11 = 23.833,33 → 23.833, todo informal.
-    expect(liquidacion.totalAPagar.toString()).toBe('23833')
+    // 65.000 / 30 × 11 = 23.833,33 → 23.833, más su 15 % (3.575): todo informal.
+    expect(liquidacion.totalAPagar.toString()).toBe('27408')
     expect(liquidacion.totalAPagarFormal.toString()).toBe('0')
-    expect(liquidacion.totalAPagarInformal.toString()).toBe('23833')
+    expect(liquidacion.totalAPagarInformal.toString()).toBe('27408')
     expect(liquidacion.lineas.every((l) => l.tabla === 'INFORMAL')).toBe(true)
 
     const asientos = await prisma.cuentaCorriente.findMany({ where: { empleadoId: empleado.id } })
-    expect(asientos.map((a) => [a.libro, a.haber.toString()])).toEqual([['INFORMAL', '23833']])
+    expect(asientos.map((a) => [a.libro, a.haber.toString()])).toEqual([['INFORMAL', '27408']])
 
     const licencia = await prisma.licencia.findFirstOrThrow({ where: { empleadoId: empleado.id } })
     expect((await borrarLicencia(licencia.id)).ok).toBe(true)
@@ -1431,5 +1436,160 @@ describe('§6.4 — «cobra boletos» es una serie con vigencia', () => {
     const rechazada = await liquidar(empleado.id, '2026-05')
     expect(rechazada.ok).toBe(false)
     if (!rechazada.ok) expect(rechazada.error).toContain('cobra boletos')
+  })
+})
+
+describe('switches del pago sin aportes en la serie del aporte (§4.4.1, §7.7, §7.11)', () => {
+  const registros = (empleadoId: string) =>
+    prisma.empleadoAporteBps.findMany({ where: { empleadoId }, orderBy: { fechaVigencia: 'asc' } })
+
+  it('con aporte, vacacional, complemento y aguinaldo se guardan encendidos; las horas extras quedan como se pidieron', async () => {
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id, aportaBps: false })
+    expect(
+      (
+        await registrarAporteBps({
+          empleadoId: empleado.id,
+          fechaVigencia: '2026-06-01',
+          aportaBps: true,
+          licenciaIncluyeHorasExtrasSinBps: true,
+        })
+      ).ok,
+    ).toBe(true)
+    const [, nuevo] = await registros(empleado.id)
+    expect(nuevo).toMatchObject({
+      aportaBps: true,
+      sinAportesGeneraVacacional: true,
+      sinAportesComplementoVacacional: true,
+      sinAportesGeneraAguinaldo: true,
+      licenciaIncluyeHorasExtrasSinBps: true,
+    })
+  })
+
+  it('sin aporte se guarda lo pedido, sin validar que el complemento dependa del vacacional', async () => {
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    expect(
+      (
+        await registrarAporteBps({
+          empleadoId: empleado.id,
+          fechaVigencia: '2026-06-01',
+          aportaBps: false,
+          sinAportesGeneraVacacional: false,
+          sinAportesComplementoVacacional: true,
+          sinAportesGeneraAguinaldo: true,
+        })
+      ).ok,
+    ).toBe(true)
+    const [, nuevo] = await registros(empleado.id)
+    expect(nuevo).toMatchObject({
+      aportaBps: false,
+      sinAportesGeneraVacacional: false,
+      sinAportesComplementoVacacional: true,
+      sinAportesGeneraAguinaldo: true,
+    })
+  })
+
+  it('una vigencia que no es día 1 se rechaza, y una repetida pide reemplazar', async () => {
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    const noDia1 = await registrarAporteBps({
+      empleadoId: empleado.id,
+      fechaVigencia: '2026-06-15',
+      aportaBps: false,
+    })
+    expect(noDia1.ok).toBe(false)
+
+    const pedido = { empleadoId: empleado.id, fechaVigencia: '2026-06-01', aportaBps: false }
+    expect((await registrarAporteBps(pedido)).ok).toBe(true)
+    expect((await registrarAporteBps({ ...pedido, sinAportesGeneraAguinaldo: true })).ok).toBe(false)
+    expect(
+      (await registrarAporteBps({ ...pedido, sinAportesGeneraAguinaldo: true, reemplazar: true })).ok,
+    ).toBe(true)
+    expect((await registros(empleado.id)).at(-1)!.sinAportesGeneraAguinaldo).toBe(true)
+  })
+
+  it('sin aportes y con el complemento apagado, el vacacional no lleva el 15 %', async () => {
+    const empleado = await crearEmpleadoDePrueba({
+      duenoId: dueno.id,
+      fechaIngreso: fecha(2025, 1, 1),
+      aportaBps: false,
+      sinAportesGeneraVacacional: true,
+    })
+    expect(
+      (await registrarLicencia({ empleadoId: empleado.id, fechaDesde: '2026-04-06', fechaHasta: '2026-04-17' })).ok,
+    ).toBe(true)
+    const liquidacion = await prisma.liquidacion.findFirstOrThrow({
+      where: { empleadoId: empleado.id, tipo: 'SALARIO_VACACIONAL' },
+    })
+    // 65.000 / 30 × 11 = 23.833,33 → 23.833, sin complemento.
+    expect(liquidacion.totalAPagarInformal.toString()).toBe('23833')
+  })
+
+  it('una licencia que cruza un cambio de aporte se parte: la tabla de cada tramo es la de su mes', async () => {
+    const empleado = await crearEmpleadoDePrueba({
+      duenoId: dueno.id,
+      fechaIngreso: fecha(2025, 1, 1),
+      aportaBps: true,
+    })
+    expect(
+      (
+        await registrarAporteBps({
+          empleadoId: empleado.id,
+          fechaVigencia: '2026-05-01',
+          aportaBps: false,
+          sinAportesGeneraVacacional: true,
+          sinAportesComplementoVacacional: true,
+        })
+      ).ok,
+    ).toBe(true)
+    // Jueves 30/4 al martes 5/5: un día de abril (con aporte) y cuatro de mayo (sin aporte).
+    const evaluada = await evaluarLicencia(empleado.id, fecha(2026, 4, 30), fecha(2026, 5, 5))
+    expect(evaluada.vacacional!.renglones.map((r) => [r.tabla, r.dias.toString()])).toEqual([
+      ['FORMAL', '1'],
+      ['INFORMAL', '4'],
+    ])
+    expect(Number(evaluada.vacacional!.totalFormal)).toBeGreaterThan(0)
+    expect(Number(evaluada.vacacional!.totalInformal)).toBeGreaterThan(0)
+  })
+
+  it('«horas extras en la licencia» se evalúa cuando se hicieron las horas, no cuando se toma la licencia', async () => {
+    const empleado = await crearEmpleadoDePrueba({
+      duenoId: dueno.id,
+      fechaIngreso: fecha(2025, 1, 1),
+      aportaBps: true,
+    })
+    // Encendido solo en marzo de 2025: las horas de marzo cuentan y las de septiembre no.
+    for (const [vigencia, incluye] of [
+      ['2025-03-01', true],
+      ['2025-04-01', false],
+    ] as const) {
+      expect(
+        (
+          await registrarAporteBps({
+            empleadoId: empleado.id,
+            fechaVigencia: vigencia,
+            aportaBps: true,
+            licenciaIncluyeHorasExtrasSinBps: incluye,
+          })
+        ).ok,
+      ).toBe(true)
+    }
+    for (const dia of ['2025-03-04', '2025-09-02']) {
+      expect(
+        (
+          await guardarHorasExtras({
+            empleadoId: empleado.id,
+            periodo: dia.slice(0, 7),
+            renglones: [{ fecha: dia, horas: 10, conBps: false, recargoPct: 0 }],
+            borrar: [],
+          })
+        ).ok,
+      ).toBe(true)
+    }
+
+    // Hoy (abril de 2026) el switch está apagado, pero cuenta el de marzo de 2025.
+    const evaluada = await evaluarLicencia(empleado.id, fecha(2026, 4, 6), fecha(2026, 4, 17))
+    const p = evaluada.promedios.find((x) => x.anio === 2025)!
+    expect(p.sinBpsIncluido).toBe(true)
+    const horas = p.sinBps.reduce((acc, x) => acc.plus(x.horasDiarias), new Decimal(0)).times(p.diasTrabajados)
+    expect(horas.toFixed(2)).toBe('10.00')
   })
 })
