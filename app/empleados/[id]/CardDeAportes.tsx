@@ -102,14 +102,20 @@ export function CardDeAportes({
   aportesBps,
   regimenes,
   soloLectura,
-  abiertoInicial,
+  abierto,
+  onAbiertoChange,
+  onAbrirFormulario,
+  onCerrarFormulario,
   onGuardado,
 }: {
   empleadoId: string
   aportesBps: AporteBps[]
   regimenes: { fechaVigenciaISO: string; total: string }[]
   soloLectura: boolean
-  abiertoInicial: boolean
+  abierto: boolean
+  onAbiertoChange: (abierto: boolean) => void
+  onAbrirFormulario: () => void
+  onCerrarFormulario: () => void
   onGuardado: () => void
 }) {
   const mes = mesEnCursoISO()
@@ -120,7 +126,8 @@ export function CardDeAportes({
   return (
     <ItemDeSerie
       titulo="Aportes a BPS y pagos sin aportes"
-      abiertoInicial={abiertoInicial}
+      abierto={abierto}
+      onAbiertoChange={onAbiertoChange}
       descripcion={
         <>
           Decide si la liquidación lleva descuentos de BPS y en qué libro de la cuenta corriente
@@ -214,6 +221,8 @@ export function CardDeAportes({
           empleadoId={empleadoId}
           regimenes={regimenes}
           aportesBps={aportesBps}
+          onAbrir={onAbrirFormulario}
+          onCerrar={onCerrarFormulario}
           onGuardado={onGuardado}
         />
       ) : null}

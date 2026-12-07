@@ -92,6 +92,8 @@ export function FormularioSeries({
   empleadoId,
   regimenes = [],
   aportesBps = [],
+  onAbrir,
+  onCerrar,
   onGuardado,
 }: {
   tipo: Tipo
@@ -99,11 +101,19 @@ export function FormularioSeries({
   /** Solo las usan `APORTE_BPS` y `REGIMEN`, que son las dos series que se condicionan. */
   regimenes?: readonly VigenciaDeRegimen[]
   aportesBps?: readonly VigenciaDeAporte[]
+  /** Se llama al abrir el formulario: la ficha pliega los otros ítems para dejar uno solo a la vista. */
+  onAbrir?: () => void
+  /** Se llama al cerrarlo, por «Cancelar» o porque se guardó. */
+  onCerrar?: () => void
   onGuardado: () => void
 }) {
   const { ejecutar, enviando, campos } = useAccion<undefined>()
 
   const [abierto, setAbierto] = useState(false)
+  const cerrar = () => {
+    setAbierto(false)
+    onCerrar?.()
+  }
   const [fechaVigencia, setFechaVigencia] = useState(vigenciaPorDefecto())
   const [reemplazar, setReemplazar] = useState(false)
 
@@ -208,7 +218,7 @@ export function FormularioSeries({
       exito: 'Registro guardado.',
       duracionAviso: 14_000,
       onExito: () => {
-        setAbierto(false)
+        cerrar()
         setReemplazar(false)
         onGuardado()
       },
@@ -217,7 +227,13 @@ export function FormularioSeries({
 
   if (!abierto) {
     return (
-      <Button variant="outline" onClick={() => setAbierto(true)}>
+      <Button
+        variant="outline"
+        onClick={() => {
+          setAbierto(true)
+          onAbrir?.()
+        }}
+      >
         {TITULOS[tipo]}
       </Button>
     )
@@ -436,7 +452,7 @@ export function FormularioSeries({
       </label>
 
       <div className="flex gap-2">
-        <Button variant="outline" onClick={() => setAbierto(false)} disabled={enviando}>
+        <Button variant="outline" onClick={cerrar} disabled={enviando}>
           Cancelar
         </Button>
         <Button onClick={guardar} disabled={enviando}>

@@ -5,9 +5,13 @@
  * —la tabla de vigencias y el formulario para agregar un valor—.
  *
  * **No es un acordeón**: cada ítem se abre y se cierra por su cuenta, así se pueden tener a la
- * vista los detalles de más de uno.
+ * vista los detalles de más de uno. Quien lo usa lleva la cuenta de cuáles están abiertos (es lo
+ * que le permite plegar los demás cuando se abre un formulario).
+ *
+ * El detalle plegado **sigue montado, solo oculto**: así lo que se estaba tipeando en el
+ * formulario no se pierde al plegar el ítem.
  */
-import { useId, useState, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -16,7 +20,8 @@ export function ItemDeSerie({
   descripcion,
   valorActual,
   resumen,
-  abiertoInicial = false,
+  abierto,
+  onAbiertoChange,
   children,
 }: {
   titulo: string
@@ -26,11 +31,11 @@ export function ItemDeSerie({
   valorActual?: ReactNode
   /** Debajo del encabezado y siempre visible: para el ítem que agrupa varios valores. */
   resumen?: ReactNode
-  abiertoInicial?: boolean
+  abierto: boolean
+  onAbiertoChange: (abierto: boolean) => void
   /** El detalle: tabla de vigencias y formulario de alta. */
   children: ReactNode
 }) {
-  const [abierto, setAbierto] = useState(abiertoInicial)
   const idDetalle = useId()
   const idBoton = useId()
 
@@ -52,7 +57,7 @@ export function ItemDeSerie({
             aria-expanded={abierto}
             aria-controls={idDetalle}
             aria-label={`${abierto ? 'Ocultar' : 'Mostrar'} el detalle de ${titulo}`}
-            onClick={() => setAbierto((previo) => !previo)}
+            onClick={() => onAbiertoChange(!abierto)}
             className="inline-flex size-9 items-center justify-center rounded-md border hover:bg-muted"
           >
             <ChevronDownIcon
@@ -65,11 +70,9 @@ export function ItemDeSerie({
 
       {resumen ? <div className="mt-3">{resumen}</div> : null}
 
-      {abierto ? (
-        <div id={idDetalle} className="mt-4 space-y-3 border-t pt-4">
-          {children}
-        </div>
-      ) : null}
+      <div id={idDetalle} hidden={!abierto} className="mt-4 space-y-3 border-t pt-4">
+        {children}
+      </div>
     </section>
   )
 }

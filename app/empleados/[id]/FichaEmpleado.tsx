@@ -3,6 +3,7 @@
 /**
  * §8.4 — ficha del empleado. La licencia se fue a `Movimientos/Licencias` (§7.11).
  */
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Badge } from '@/components/ui/badge'
 import { Tabla, type Columna } from '@/components/dominio/Tabla'
@@ -167,6 +168,38 @@ export function FichaEmpleado(props: FichaProps) {
     ? 'w-[calc(11ch+1rem)]'
     : 'w-[calc(14ch+1rem)]'
   const anchoDeFecha = 'w-[calc(10ch+1rem)]'
+
+  /*
+    Los ítems de «Salario» se despliegan todos a la vez, pero hay un solo formulario de alta a
+    la vista: al abrir el de un ítem se pliegan los demás. Los plegados siguen montados, así que
+    lo que se estaba tipeando en sus formularios no se pierde.
+  */
+  const [itemsAbiertos, setItemsAbiertos] = useState<ReadonlySet<string>>(
+    new Set(props.itemInicial ? [props.itemInicial] : []),
+  )
+  // Los ítems cuyo formulario de alta está abierto, a la vista o no.
+  const [formulariosAbiertos, setFormulariosAbiertos] = useState<ReadonlySet<string>>(new Set())
+  const conClave = (previos: ReadonlySet<string>, clave: string, presente: boolean) => {
+    const nuevos = new Set(previos)
+    if (presente) nuevos.add(clave)
+    else nuevos.delete(clave)
+    return nuevos
+  }
+  const itemDeSerie = (clave: string) => ({
+    abierto: itemsAbiertos.has(clave),
+    onAbiertoChange: (abierto: boolean) =>
+      // Desplegar un ítem con su formulario abierto pliega los demás: un solo «Guardar» a la vista.
+      setItemsAbiertos((previos) =>
+        abierto && formulariosAbiertos.has(clave) ? new Set([clave]) : conClave(previos, clave, abierto),
+      ),
+  })
+  const formularioDe = (clave: string) => ({
+    onAbrir: () => {
+      setFormulariosAbiertos((previos) => conClave(previos, clave, true))
+      setItemsAbiertos(new Set([clave]))
+    },
+    onCerrar: () => setFormulariosAbiertos((previos) => conClave(previos, clave, false)),
+  })
 
   const mesEnCurso = mesEnCursoISO()
   const salarioActual = vigenteA(props.salarios, mesEnCurso)
@@ -338,7 +371,7 @@ export function FichaEmpleado(props: FichaProps) {
           <div className="space-y-4">
             <ItemDeSerie
               titulo="Salario y horas semanales"
-              abiertoInicial={props.itemInicial === 'salario'}
+              {...itemDeSerie('salario')}
               valorActual={
                 salarioActual ? (
                   <>
@@ -356,6 +389,7 @@ export function FichaEmpleado(props: FichaProps) {
                 <FormularioSeries
                   tipo="SALARIO"
                   empleadoId={props.empleadoId}
+                  {...formularioDe('salario')}
                   onGuardado={() => router.refresh()}
                 />
               ) : null}
@@ -363,7 +397,7 @@ export function FichaEmpleado(props: FichaProps) {
 
             <ItemDeSerie
               titulo="Valor hora sin aportes"
-              abiertoInicial={props.itemInicial === 'valor-hora'}
+              {...itemDeSerie('valor-hora')}
               descripcion="Con el que se pagan las horas extras sin descuento de BPS."
               valorActual={
                 valorHoraActual ? `Valor hora ${importeDeValorHora(valorHoraActual.valor)}` : 'Sin valor cargado'
@@ -375,6 +409,7 @@ export function FichaEmpleado(props: FichaProps) {
                 <FormularioSeries
                   tipo="VALOR_HORA_NEGRO"
                   empleadoId={props.empleadoId}
+                  {...formularioDe('valor-hora')}
                   onGuardado={() => router.refresh()}
                 />
               ) : null}
@@ -386,7 +421,7 @@ export function FichaEmpleado(props: FichaProps) {
             */}
             <ItemDeSerie
               titulo="Cobra boletos"
-              abiertoInicial={props.itemInicial === 'boletos'}
+              {...itemDeSerie('boletos')}
               descripcion="Decide si la liquidación lleva la línea de boletos del mes."
               valorActual={
                 cobraBoletosActual ? (
@@ -402,6 +437,7 @@ export function FichaEmpleado(props: FichaProps) {
                 <FormularioSeries
                   tipo="COBRA_BOLETOS"
                   empleadoId={props.empleadoId}
+                  {...formularioDe('boletos')}
                   onGuardado={() => router.refresh()}
                 />
               ) : null}
@@ -412,7 +448,10 @@ export function FichaEmpleado(props: FichaProps) {
               aportesBps={props.aportesBps}
               regimenes={props.regimenes}
               soloLectura={props.soloLectura}
-              abiertoInicial={props.itemInicial === 'aportes'}
+              abierto={itemsAbiertos.has('aportes')}
+              onAbiertoChange={itemDeSerie('aportes').onAbiertoChange}
+              onAbrirFormulario={formularioDe('aportes').onAbrir}
+              onCerrarFormulario={formularioDe('aportes').onCerrar}
               onGuardado={() => router.refresh()}
             />
           </div>
