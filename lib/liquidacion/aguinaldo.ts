@@ -24,7 +24,7 @@ import {
 } from '@/lib/calculo/aguinaldo'
 import { ErrorDatosFaltantes } from '@/lib/calculo/errores'
 import { vigenteEn } from '@/lib/calculo/series'
-import { generaAguinaldoInformal } from '@/lib/calculo/switchesDeAporte'
+import { aguinaldoIncluyeHorasSinBps, generaAguinaldoInformal } from '@/lib/calculo/switchesDeAporte'
 import { CODIGOS } from '@/lib/calculo/tipos'
 import { aISO, aPeriodoISO, formatearPeriodo, parseFechaISO, primerDiaDelMes } from '@/lib/format/dates'
 import { previasDelPeriodo, type PreviasDelPeriodo } from './previas'
@@ -109,12 +109,14 @@ export async function armarMesesDelAguinaldo(entrada: {
       snapshot.entrada?.aporteBps?.aportaBps ??
       lineas.some((l) => l.codigo === CODIGOS.MATERIA_GRAVADA)
 
-    const generaInformal = generaAguinaldoInformal(vigenteEn(aportes, periodo)!)
-    if (generaInformal) mesesConAguinaldoInformal.push(periodo)
+    const registro = vigenteEn(aportes, periodo)!
+    const generaInformal = generaAguinaldoInformal(registro)
+    const incluyeHorasSinBps = aguinaldoIncluyeHorasSinBps(registro)
+    if (generaInformal || incluyeHorasSinBps) mesesConAguinaldoInformal.push(periodo)
 
     return {
       periodo,
-      ...remuneracionDelMes(lineas, { aportaba, generaInformal }),
+      ...remuneracionDelMes(lineas, { aportaba, generaInformal, incluyeHorasSinBps }),
       // §7.7 — solo las faltas con y sin aviso le quitan la asistencia perfecta al mes.
       faltasQueQuitanAsistencia: (snapshot.entrada?.faltas ?? [])
         .filter((f) => f.fecha && (f.causal === 'CON_AVISO' || f.causal === 'SIN_AVISO'))

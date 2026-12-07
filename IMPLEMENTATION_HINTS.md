@@ -1916,8 +1916,14 @@ día 1). Así recalcular un período viejo usa el valor que regía entonces y no
   el switch apagado; los días trabajados, el denominador, no cambian.
 - **Aguinaldo:** `armarMesesDelAguinaldo` resuelve el switch de cada mes con la serie. El snapshot
   guarda `mesesConAguinaldoInformal`; `sinAportesGeneraAguinaldo` queda como «algún mes».
-  Consecuencia: como con aporte el switch se guarda encendido, **quien aporta ahora suma sus horas
-  extras sin BPS al aguinaldo informal sin tocar nada**; antes eso era opt-in por empleado.
+  **Las horas extras sin BPS del aguinaldo tienen su propio switch**, `aguinaldo_incluye_horas_extras_sin_bps`
+  (migración `20261207000100`, `aguinaldoIncluyeHorasSinBps`): vale con y sin aporte, y sin aporte
+  solo tiene efecto con el aguinaldo encendido (AND, sin validación en el servidor). Con aporte el
+  sueldo va por la tabla formal; lo informal del mes son solo esas horas, y solo con el switch
+  encendido. Por defecto está apagado, así que quien aporta **no** suma horas sin BPS al aguinaldo
+  salvo que se encienda. El backfill copia `sin_aportes_genera_aguinaldo`, para no cambiar lo que
+  hoy rige en los registros existentes. «Horas extras en la licencia» se llama ahora «Horas extras
+  sin aportes se consideran para la licencia».
 - **Sin registro vigente** en un mes que hace falta: error por datos faltantes (§6.8).
 - **UI:** «Datos › Generales» ya no lleva los switches. «Datos › Salario» muestra cada serie como
   un ítem con lo vigente y un caret que despliega la tabla y el formulario (`ItemDeSerie`, sin

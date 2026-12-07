@@ -16,7 +16,11 @@ import { ItemDeSerie } from '@/components/dominio/ItemDeSerie'
 import { Switch } from '@/components/ui/switch'
 import { mesEnCursoISO, vigenteA } from '@/lib/series/vigencia'
 import { PanelCompartir } from './PanelCompartir'
-import { formatearImporte, formatearImporteEntero, todosEnteros } from '@/lib/format/money'
+import {
+  formatearImporte,
+  formatearImporteEntero,
+  todosEnteros,
+} from '@/lib/format/money'
 import { NOMBRES_DIAS_CORTOS, formatearPeriodo, parseFechaISO } from '@/lib/format/dates'
 import { ETIQUETA_LIBRO } from '@/constants/etiquetas'
 import type { ListadoDePersonal } from '@/constants/listados'
@@ -167,6 +171,13 @@ export function FichaEmpleado(props: FichaProps) {
   const mesEnCurso = mesEnCursoISO()
   const salarioActual = vigenteA(props.salarios, mesEnCurso)
   const valorHoraActual = vigenteA(props.valoresHoraNegro, mesEnCurso)
+  // Mismo criterio en los ítems de «Salario»: el `,00` sobra si ningún importe del grupo tiene centavos.
+  const importeDeSalario = todosEnteros([salarioActual?.salario, salarioActual?.valorHora])
+    ? formatearImporteEntero
+    : formatearImporte
+  const importeDeValorHora = todosEnteros([valorHoraActual?.valor])
+    ? formatearImporteEntero
+    : formatearImporte
   const cobraBoletosActual = vigenteA(props.cobraBoletos, mesEnCurso)
 
   const columnasDeSalarios: Columna<Salario>[] = [
@@ -331,8 +342,8 @@ export function FichaEmpleado(props: FichaProps) {
               valorActual={
                 salarioActual ? (
                   <>
-                    Salario: {formatearImporte(salarioActual.salario)} por {salarioActual.horasSemanales}{' '}
-                    horas semanales, con valor hora {formatearImporte(salarioActual.valorHora)}
+                    {importeDeSalario(salarioActual.salario)} por {salarioActual.horasSemanales}{' '}
+                    horas semanales, con valor hora {importeDeSalario(salarioActual.valorHora)}
                   </>
                 ) : (
                   'Sin salario cargado'
@@ -353,9 +364,9 @@ export function FichaEmpleado(props: FichaProps) {
             <ItemDeSerie
               titulo="Valor hora sin aportes"
               abiertoInicial={props.itemInicial === 'valor-hora'}
-              descripcion="Con el que se pagan las horas extras sin descuento de BPS (§4.3.1)."
+              descripcion="Con el que se pagan las horas extras sin descuento de BPS."
               valorActual={
-                valorHoraActual ? `Valor hora ${formatearImporte(valorHoraActual.valor)}` : 'Sin valor cargado'
+                valorHoraActual ? `Valor hora ${importeDeValorHora(valorHoraActual.valor)}` : 'Sin valor cargado'
               }
             >
               <Tabla columnas={columnasDeValorHora} filas={props.valoresHoraNegro} />
@@ -376,7 +387,7 @@ export function FichaEmpleado(props: FichaProps) {
             <ItemDeSerie
               titulo="Cobra boletos"
               abiertoInicial={props.itemInicial === 'boletos'}
-              descripcion="Decide si la liquidación lleva la línea de boletos del mes (§6.4). El valor del boleto no es de la empleada: es el parámetro de administración de «Costo boletos» (§7.9)."
+              descripcion="Decide si la liquidación lleva la línea de boletos del mes."
               valorActual={
                 cobraBoletosActual ? (
                   <Switch checked={cobraBoletosActual.cobraBoletos} disabled aria-label="Cobra boletos" aria-readonly />

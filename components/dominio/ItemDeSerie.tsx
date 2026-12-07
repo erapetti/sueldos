@@ -32,17 +32,22 @@ export function ItemDeSerie({
 }) {
   const [abierto, setAbierto] = useState(abiertoInicial)
   const idDetalle = useId()
+  const idBoton = useId()
 
   return (
     <section className="rounded-card border bg-card px-[22px] py-4 shadow-soft">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h2 className="text-[20px]">{titulo}</h2>
+          {/* El título nombra al botón que despliega el detalle: tocarlo lo abre y lo cierra. */}
+          <label htmlFor={idBoton} className="block cursor-pointer text-[20px]">
+            {titulo}
+          </label>
           {descripcion ? <div className="text-sm text-muted-foreground">{descripcion}</div> : null}
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {valorActual ? <div className="text-right text-sm">{valorActual}</div> : null}
           <button
+            id={idBoton}
             type="button"
             aria-expanded={abierto}
             aria-controls={idDetalle}

@@ -52,6 +52,7 @@ export type VigenciaDeAporte = {
   sinAportesGeneraVacacional: boolean
   sinAportesComplementoVacacional: boolean
   sinAportesGeneraAguinaldo: boolean
+  aguinaldoIncluyeHorasExtrasSinBps: boolean
 }
 
 /** Un switch del registro de aportes, con lo que decide. */
@@ -71,7 +72,7 @@ function SwitchDeRegistro({
   disabled: boolean
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-md border p-3">
+    <div className="flex items-start justify-between gap-3 p-3">
       <div>
         <Label htmlFor={id}>{etiqueta}</Label>
         <p className="text-sm text-muted-foreground">{ayuda}</p>
@@ -79,6 +80,11 @@ function SwitchDeRegistro({
       <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </div>
   )
+}
+
+/** Switches que dependen unos de otros, en una sola caja para que se lean como un grupo. */
+function CajaDeSwitches({ children }: { children: React.ReactNode }) {
+  return <div className="divide-y rounded-md border">{children}</div>
 }
 
 export function FormularioSeries({
@@ -122,6 +128,9 @@ export function FormularioSeries({
   const [aguinaldoSinAportes, setAguinaldoSinAportes] = useState(
     vigenteAlAbrir && !vigenteAlAbrir.aportaBps ? vigenteAlAbrir.sinAportesGeneraAguinaldo : false,
   )
+  const [horasAguinaldo, setHorasAguinaldo] = useState(
+    vigenteAlAbrir?.aguinaldoIncluyeHorasExtrasSinBps ?? false,
+  )
   const [dias, setDias] = useState<string[]>(['', '', '', '', '', '', ''])
 
   const sumaRegimen = dias.reduce((a, d) => a + Number(d || 0), 0)
@@ -153,6 +162,8 @@ export function FormularioSeries({
   const vacacionalEfectivo = aportaBpsEfectivo || vacacionalSinAportes
   const complementoEfectivo = aportaBpsEfectivo || (vacacionalSinAportes && complementoSinAportes)
   const aguinaldoEfectivo = aportaBpsEfectivo || aguinaldoSinAportes
+  // Las horas extras del aguinaldo dependen del aguinaldo, igual que el complemento del vacacional.
+  const horasAguinaldoEfectivo = aguinaldoEfectivo && horasAguinaldo
 
   function guardar() {
     const comun = { empleadoId, fechaVigencia, reemplazar }
@@ -177,6 +188,7 @@ export function FormularioSeries({
                   sinAportesGeneraVacacional: vacacionalEfectivo,
                   sinAportesComplementoVacacional: complementoEfectivo,
                   sinAportesGeneraAguinaldo: aguinaldoEfectivo,
+                  aguinaldoIncluyeHorasExtrasSinBps: horasAguinaldoEfectivo,
                 })
             : tipo === 'COBRA_BOLETOS'
               ? () => registrarCobraBoletos({ ...comun, cobraBoletos })
@@ -302,38 +314,52 @@ export function FormularioSeries({
             ) : null}
           </div>
 
-          <SwitchDeRegistro
-            id="serie-vacacional"
-            etiqueta="Salario vacacional"
-            ayuda="Con aportes se paga siempre. Sin aportes se paga solo si está encendido, en la tabla informal y sin descuentos."
-            checked={vacacionalEfectivo}
-            onChange={setVacacionalSinAportes}
-            disabled={enviando || aportaBpsEfectivo}
-          />
-          <SwitchDeRegistro
-            id="serie-complemento"
-            etiqueta="Complemento del salario vacacional"
-            ayuda="El 15 % del convenio del 19/04/2016 sobre el salario vacacional. Con aportes se paga siempre; sin aportes, solo si también se paga el salario vacacional."
-            checked={complementoEfectivo}
-            onChange={setComplementoSinAportes}
-            disabled={enviando || !vacacionalEfectivo || aportaBpsEfectivo}
-          />
-          <SwitchDeRegistro
-            id="serie-horas-licencia"
-            etiqueta="Horas extras en la licencia"
-            ayuda="Suma al jornal de licencia y al salario vacacional el promedio de las horas extras sin BPS, en la tabla informal. La fecha de vigencia se refiere a cuándo se hicieron las horas extras, no a cuándo se toma la licencia."
-            checked={horasSinBps}
-            onChange={setHorasSinBps}
-            disabled={enviando}
-          />
-          <SwitchDeRegistro
-            id="serie-aguinaldo"
-            etiqueta="Aguinaldo"
-            ayuda="Con aportes se paga siempre. Sin aportes, las horas extras sin BPS y el sueldo de los meses sin aporte generan aguinaldo en la tabla informal, sin descuentos ni prima por presentismo."
-            checked={aguinaldoEfectivo}
-            onChange={setAguinaldoSinAportes}
-            disabled={enviando || aportaBpsEfectivo}
-          />
+          <CajaDeSwitches>
+            <SwitchDeRegistro
+              id="serie-aguinaldo"
+              etiqueta="Aguinaldo"
+              ayuda="Con aportes se paga siempre. Sin aportes, el sueldo de los meses sin aporte genera aguinaldo en la tabla informal, sin descuentos ni prima por presentismo."
+              checked={aguinaldoEfectivo}
+              onChange={setAguinaldoSinAportes}
+              disabled={enviando || aportaBpsEfectivo}
+            />
+            <SwitchDeRegistro
+              id="serie-horas-aguinaldo"
+              etiqueta="Horas extras sin aportes se consideran para el aguinaldo"
+              ayuda="Suma las horas extras sin BPS de cada mes del semestre al aguinaldo, en la tabla informal. Solo si el aguinaldo está encendido."
+              checked={horasAguinaldoEfectivo}
+              onChange={setHorasAguinaldo}
+              disabled={enviando || !aguinaldoEfectivo}
+            />
+          </CajaDeSwitches>
+          <CajaDeSwitches>
+            <SwitchDeRegistro
+              id="serie-vacacional"
+              etiqueta="Salario vacacional"
+              ayuda="Con aportes se paga siempre. Sin aportes se paga solo si está encendido, en la tabla informal y sin descuentos."
+              checked={vacacionalEfectivo}
+              onChange={setVacacionalSinAportes}
+              disabled={enviando || aportaBpsEfectivo}
+            />
+            <SwitchDeRegistro
+              id="serie-complemento"
+              etiqueta="Complemento del salario vacacional"
+              ayuda="El 15 % del convenio de 2016. Con aportes se paga siempre. Sin aportes, solo si está encendido y se paga el salario vacacional."
+              checked={complementoEfectivo}
+              onChange={setComplementoSinAportes}
+              disabled={enviando || !vacacionalEfectivo || aportaBpsEfectivo}
+            />
+          </CajaDeSwitches>
+          <CajaDeSwitches>
+            <SwitchDeRegistro
+              id="serie-horas-licencia"
+              etiqueta="Horas extras sin aportes se consideran para la licencia"
+              ayuda="Suma al jornal de licencia y al salario vacacional el promedio de las horas extras sin BPS, en la tabla informal. La fecha de vigencia se refiere a cuándo se hicieron las horas extras, no a cuándo se toma la licencia."
+              checked={horasSinBps}
+              onChange={setHorasSinBps}
+              disabled={enviando}
+            />
+          </CajaDeSwitches>
         </div>
       ) : null}
 

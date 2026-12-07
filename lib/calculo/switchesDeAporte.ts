@@ -4,7 +4,8 @@
  *
  * Con aporte, el salario vacacional, su complemento y el aguinaldo rigen siempre: el registro los
  * guarda encendidos y la pantalla los muestra fijos. Sin aporte hay que encenderlos a propósito.
- * «Horas extras en la licencia» no depende del aporte.
+ * «Horas extras sin aportes se consideran para la licencia» y «... para el aguinaldo» no dependen
+ * del aporte.
  */
 
 export type SwitchesDeAporte = {
@@ -14,6 +15,8 @@ export type SwitchesDeAporte = {
   /** Solo tiene efecto junto con `sinAportesGeneraVacacional` (ver `llevaComplementoVacacional`). */
   sinAportesComplementoVacacional: boolean
   sinAportesGeneraAguinaldo: boolean
+  /** Si el aguinaldo suma las horas extras sin BPS del mes. Independiente del aporte. */
+  aguinaldoIncluyeHorasExtrasSinBps: boolean
 }
 
 /** Lo que guarda el registro: con aporte, vacacional, complemento y aguinaldo van encendidos. */
@@ -26,6 +29,7 @@ export function switchesParaGuardar(
     sinAportesGeneraVacacional: aportaBps || (pedidos.sinAportesGeneraVacacional ?? false),
     sinAportesComplementoVacacional: aportaBps || (pedidos.sinAportesComplementoVacacional ?? false),
     sinAportesGeneraAguinaldo: aportaBps || (pedidos.sinAportesGeneraAguinaldo ?? false),
+    aguinaldoIncluyeHorasExtrasSinBps: pedidos.aguinaldoIncluyeHorasExtrasSinBps ?? false,
   }
 }
 
@@ -50,10 +54,19 @@ export function llevaComplementoVacacional(r: Registro): boolean {
 }
 
 /**
- * ¿Este mes del semestre suma la parte informal del aguinaldo (§7.7)? Con aporte rige siempre —el
- * registro lo guarda encendido—, y entonces las horas extras sin BPS también entran; sin aporte,
- * si el switch está encendido.
+ * ¿Este mes del semestre suma al aguinaldo el sueldo pagado sin aportes (§7.7)? Solo sin aporte y
+ * con el switch encendido: quien aporta cobra su sueldo por la tabla formal.
  */
 export function generaAguinaldoInformal(r: Registro): boolean {
-  return r.aportaBps || r.sinAportesGeneraAguinaldo
+  return !r.aportaBps && r.sinAportesGeneraAguinaldo
+}
+
+/**
+ * ¿Este mes del semestre suma al aguinaldo las horas extras sin BPS? Si el switch está encendido
+ * y el aguinaldo informal rige: con aporte siempre rige; sin aporte, si está encendido
+ * `sinAportesGeneraAguinaldo`. Igual que el complemento, el servidor no valida la dependencia: la
+ * resuelve este AND.
+ */
+export function aguinaldoIncluyeHorasSinBps(r: Registro): boolean {
+  return (r.aportaBps || r.sinAportesGeneraAguinaldo) && r.aguinaldoIncluyeHorasExtrasSinBps
 }

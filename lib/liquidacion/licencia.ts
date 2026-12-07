@@ -103,6 +103,7 @@ export async function cargarSeries(empleadoId: string): Promise<Series> {
       sinAportesGeneraVacacional: a.sinAportesGeneraVacacional,
       sinAportesComplementoVacacional: a.sinAportesComplementoVacacional,
       sinAportesGeneraAguinaldo: a.sinAportesGeneraAguinaldo,
+      aguinaldoIncluyeHorasExtrasSinBps: a.aguinaldoIncluyeHorasExtrasSinBps,
     })),
     conceptosBps: filasBps.map((f) => ({
       concepto: f.concepto,

@@ -110,26 +110,24 @@ const sumarConSigno = (lineas: readonly LineaDeMes[], codigos: ReadonlySet<strin
  * §7.7 — la remuneración de un mes, por tabla, leída de las líneas de su liquidación mensual:
  *
  *   formal   = si aportaba en el mes: salario base − faltas + horas extras con BPS; si no, 0
- *   informal = si el campo está apagado: 0
- *              si está encendido: horas extras sin BPS
- *                                 + si no aportaba: salario base − faltas + horas extras con BPS
+ *   informal = horas extras sin BPS, si el switch de horas del aguinaldo rige
+ *              + si no aportaba y el aguinaldo informal está encendido:
+ *                salario base − faltas + horas extras con BPS
  *
  * Sin aportes las líneas de salario van todas a la tabla informal, así que alcanza con sumar por
  * código: dónde caen ya lo decidió la liquidación del mes.
  */
 export function remuneracionDelMes(
   lineas: readonly LineaDeMes[],
-  opciones: { aportaba: boolean; generaInformal: boolean },
+  opciones: { aportaba: boolean; generaInformal: boolean; incluyeHorasSinBps: boolean },
 ): { formal: Decimal; informal: Decimal } {
   const base = sumarConSigno(lineas, CODIGOS_DE_REMUNERACION)
   const sinBps = sumarConSigno(lineas, CODIGOS_SIN_BPS)
   return {
     formal: opciones.aportaba ? base : new Decimal(0),
-    informal: opciones.generaInformal
-      ? opciones.aportaba
-        ? sinBps
-        : base.plus(sinBps)
-      : new Decimal(0),
+    informal: (opciones.generaInformal && !opciones.aportaba ? base : new Decimal(0)).plus(
+      opciones.incluyeHorasSinBps ? sinBps : 0,
+    ),
   }
 }
 

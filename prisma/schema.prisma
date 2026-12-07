@@ -250,6 +250,9 @@ model EmpleadoAporteBps {
   sinAportesComplementoVacacional Boolean @default(false) @map("sin_aportes_complemento_vacacional")
   /// §7.7 — si el trabajo pagado sin aportes genera aguinaldo (tabla informal). Con aporte: true.
   sinAportesGeneraAguinaldo Boolean @default(false) @map("sin_aportes_genera_aguinaldo")
+  /// §7.7 — si el aguinaldo suma las horas extras sin BPS de cada mes del semestre (tabla informal).
+  /// Vale con y sin aporte; sin aporte solo tiene efecto junto con `sinAportesGeneraAguinaldo`.
+  aguinaldoIncluyeHorasExtrasSinBps Boolean @default(false) @map("aguinaldo_incluye_horas_extras_sin_bps")
 
   creadoEn      DateTime @default(now()) @map("creado_en") @db.DateTime(3)
   creadoPor     String?  @map("creado_por") @db.Char(36)

@@ -31,10 +31,9 @@ const COLUMNAS: Columna<AporteBps>[] = [
     etiqueta: 'Seguro de salud',
     /*
       El texto del Anexo A y no el código: «15» no le dice nada a nadie. El código queda en el
-      `title`. Los textos pasan los 200 caracteres, así que esta columna envuelve; el mínimo es
-      para el teléfono, donde sin él se comprime a un hilo.
+      `title`. Los textos pasan los 200 caracteres, así que esta columna envuelve.
     */
-    className: 'min-w-[18rem] whitespace-normal',
+    className: 'whitespace-normal',
     celda: (a) =>
       a.seguroSalud ? (
         <span title={`Código ${a.seguroSalud}`}>{a.seguroSaludDescripcion ?? a.seguroSalud}</span>
@@ -43,14 +42,33 @@ const COLUMNAS: Columna<AporteBps>[] = [
         '—'
       ),
   },
+  { clave: 'aguinaldo', etiqueta: 'Aguinaldo', celda: (a) => <SiNo valor={a.sinAportesGeneraAguinaldo} /> },
+  {
+    clave: 'horas-aguinaldo',
+    etiqueta: (
+      <>
+        Horas extras
+        <br />
+        en aguinaldo
+      </>
+    ),
+    celda: (a) => (
+      <SiNo valor={(a.aportaBps || a.sinAportesGeneraAguinaldo) && a.aguinaldoIncluyeHorasExtrasSinBps} />
+    ),
+  },
   { clave: 'vacacional', etiqueta: 'Salario vacacional', celda: (a) => <SiNo valor={a.sinAportesGeneraVacacional} /> },
   {
     clave: 'complemento',
     etiqueta: 'Complemento',
     celda: (a) => <SiNo valor={a.sinAportesGeneraVacacional && a.sinAportesComplementoVacacional} />,
   },
-  { clave: 'horas', etiqueta: 'Horas extras en la licencia', celda: (a) => <SiNo valor={a.licenciaIncluyeHorasExtrasSinBps} /> },
-  { clave: 'aguinaldo', etiqueta: 'Aguinaldo', celda: (a) => <SiNo valor={a.sinAportesGeneraAguinaldo} /> },
+  { clave: 'horas', etiqueta: (
+      <>
+        Horas extras
+        <br />
+        en licencia
+      </>
+    ), celda: (a) => <SiNo valor={a.licenciaIncluyeHorasExtrasSinBps} /> },
 ]
 
 /** Una fila de lo vigente: qué es, qué decide, y su valor. */
@@ -106,7 +124,7 @@ export function CardDeAportes({
       descripcion={
         <>
           Decide si la liquidación lleva descuentos de BPS y en qué libro de la cuenta corriente
-          cae (§4.9), y qué se le paga cuando no se aporta. Todos los valores rigen desde un mes
+          cae, y qué se le paga cuando no se aporta. Todos los valores rigen desde un mes
           y se registran juntos.
           {proximo ? (
             <>
@@ -137,13 +155,31 @@ export function CardDeAportes({
               }
             />
             <FilaDeValor
+              titulo="Aguinaldo"
+              ayuda="Con aportes se paga siempre. Sin aportes, solo si está encendido (tabla informal)."
+              valor={<Interruptor valor={actual.aportaBps || actual.sinAportesGeneraAguinaldo} etiqueta="Aguinaldo" />}
+            />
+            <FilaDeValor
+              titulo="Horas extras sin aportes se consideran para el aguinaldo"
+              ayuda="Suma las horas extras sin BPS de cada mes del semestre al aguinaldo, en la tabla informal. Solo si el aguinaldo está encendido."
+              valor={
+                <Interruptor
+                  valor={
+                    (actual.aportaBps || actual.sinAportesGeneraAguinaldo) &&
+                    actual.aguinaldoIncluyeHorasExtrasSinBps
+                  }
+                  etiqueta="Horas extras sin aportes se consideran para el aguinaldo"
+                />
+              }
+            />
+            <FilaDeValor
               titulo="Salario vacacional"
               ayuda="Con aportes se paga siempre. Sin aportes, solo si está encendido (tabla informal)."
               valor={<Interruptor valor={actual.aportaBps || actual.sinAportesGeneraVacacional} etiqueta="Salario vacacional" />}
             />
             <FilaDeValor
               titulo="Complemento del salario vacacional"
-              ayuda="El 15 % del convenio de 2016. Sin aportes, solo si se paga el salario vacacional y está encendido."
+              ayuda="El 15 % del convenio de 2016. Con aportes se paga siempre. Sin aportes, solo si está encendido y se paga el salario vacacional."
               valor={
                 <Interruptor
                   valor={
@@ -155,14 +191,14 @@ export function CardDeAportes({
               }
             />
             <FilaDeValor
-              titulo="Horas extras en la licencia"
+              titulo="Horas extras sin aportes se consideran para la licencia"
               ayuda="Suma las horas extras sin BPS al jornal de licencia. La vigencia es la de cuándo se hicieron las horas, no la de la licencia."
-              valor={<Interruptor valor={actual.licenciaIncluyeHorasExtrasSinBps} etiqueta="Horas extras en la licencia" />}
-            />
-            <FilaDeValor
-              titulo="Aguinaldo"
-              ayuda="Con aportes se paga siempre. Sin aportes, solo si está encendido (tabla informal)."
-              valor={<Interruptor valor={actual.aportaBps || actual.sinAportesGeneraAguinaldo} etiqueta="Aguinaldo" />}
+              valor={
+                <Interruptor
+                  valor={actual.licenciaIncluyeHorasExtrasSinBps}
+                  etiqueta="Horas extras sin aportes se consideran para la licencia"
+                />
+              }
             />
           </div>
         ) : (

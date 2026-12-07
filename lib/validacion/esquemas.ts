@@ -224,6 +224,7 @@ export const nuevoAporteBps = z.object({
   sinAportesGeneraVacacional: z.boolean().default(false),
   sinAportesComplementoVacacional: z.boolean().default(false),
   sinAportesGeneraAguinaldo: z.boolean().default(false),
+  aguinaldoIncluyeHorasExtrasSinBps: z.boolean().default(false),
   reemplazar: z.boolean().default(false),
 })
 

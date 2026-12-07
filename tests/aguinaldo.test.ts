@@ -30,7 +30,9 @@ function mesDe(
   const r = calcularLiquidacionMensual(entrada)
   const rem = remuneracionDelMes(r.lineas, {
     aportaba: entrada.aporteBps!.aportaBps,
-    generaInformal,
+    // `generaInformal` enciende, a la vez, el aguinaldo informal y el de las horas sin BPS.
+    generaInformal: generaInformal && !entrada.aporteBps!.aportaBps,
+    incluyeHorasSinBps: generaInformal,
   })
   return {
     periodo,
@@ -137,7 +139,7 @@ describe('50. la base del aguinaldo', () => {
         { tabla: 'FORMAL', codigo: CODIGOS.HORAS_EXTRAS_LICENCIA, importe: D(1200), signo: 1 },
         { tabla: 'INFORMAL', codigo: CODIGOS.HORAS_EXTRAS_SIN_BPS_LICENCIA, importe: D(300), signo: 1 },
       ],
-      { aportaba: true, generaInformal: true },
+      { aportaba: true, generaInformal: false, incluyeHorasSinBps: true },
     )
     expect(r.formal.toNumber()).toBe(66200)
     expect(r.informal.toNumber()).toBe(300)

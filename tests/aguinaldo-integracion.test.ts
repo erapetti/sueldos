@@ -83,8 +83,11 @@ describe('½ aguinaldo de diciembre', () => {
   })
 
   it('81. el aguinaldo confirmado se reimprime igual después de cambiar la serie del aporte', async () => {
-    // Con aporte, «aguinaldo sin aportes» rige siempre: las horas sin BPS entran sin tocar nada.
-    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    // Con aporte el aguinaldo rige siempre; las horas sin BPS entran porque el switch está encendido.
+    const empleado = await crearEmpleadoDePrueba({
+      duenoId: dueno.id,
+      aguinaldoIncluyeHorasExtrasSinBps: true,
+    })
     expect(
       (
         await guardarHorasExtras({
@@ -108,6 +111,41 @@ describe('½ aguinaldo de diciembre', () => {
     })
     const reimpresa = await liquidacionGuardada(empleado.id, fecha(2026, 12, 1), 'AGUINALDO', fila.id)
     expect(reimpresa?.porLibro.INFORMAL.aPagar).toBe('250.00')
+  })
+})
+
+describe('horas extras sin aportes en el aguinaldo (§7.7)', () => {
+  const horasDeAgosto = (empleadoId: string) =>
+    guardarHorasExtras({
+      empleadoId,
+      periodo: '2026-08',
+      renglones: [{ fecha: '2026-08-04', horas: 10, conBps: false, recargoPct: 0 }],
+      borrar: [],
+    })
+
+  it('con aporte y el switch apagado, las horas sin BPS no suman al aguinaldo', async () => {
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    expect((await horasDeAgosto(empleado.id)).ok).toBe(true)
+    await liquidarSemestre(empleado.id)
+
+    expect((await aguinaldo(empleado.id, '2026-12')).ok).toBe(true)
+    const fila = await prisma.liquidacion.findFirstOrThrow({ where: { tipo: 'AGUINALDO' } })
+    expect(fila.totalAPagarInformal.toString()).toBe('0')
+    expect((fila.snapshot as { mesesConAguinaldoInformal: string[] }).mesesConAguinaldoInformal).toEqual([])
+  })
+
+  it('sin aporte, el switch de horas solo tiene efecto junto con el aguinaldo encendido', async () => {
+    const empleado = await crearEmpleadoDePrueba({
+      duenoId: dueno.id,
+      aportaBps: false,
+      aguinaldoIncluyeHorasExtrasSinBps: true,
+    })
+    expect((await horasDeAgosto(empleado.id)).ok).toBe(true)
+    await liquidarSemestre(empleado.id)
+
+    // Con el aguinaldo apagado el semestre no genera nada, por más que el switch de horas esté encendido.
+    expect((await aguinaldo(empleado.id, '2026-12')).ok).toBe(false)
+    expect(await prisma.liquidacion.count({ where: { tipo: 'AGUINALDO' } })).toBe(0)
   })
 })
 
