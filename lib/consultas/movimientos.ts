@@ -20,6 +20,7 @@ import { prisma } from '@/lib/db/prisma'
 import { aDecimal, type DecimalPrisma } from '@/lib/db/mapeo'
 import { libroDeLicencia } from '@/lib/calculo/licencias'
 import { cargarAsientos } from '@/lib/liquidacion/licencia'
+import { PAGO_VIGENTE } from '@/lib/liquidacion/pago'
 import { aISO, formatearFecha, formatearPeriodo, hoy, primerDiaDelMes } from '@/lib/format/dates'
 import type { Libro } from '@/lib/calculo/tipos'
 
@@ -375,7 +376,7 @@ export async function listarLicencias(empleadoId: string): Promise<LibroDeLicenc
           select: {
             totalAPagar: true,
             estado: true,
-            movimientos: { where: { tipo: 'PAGO' }, select: { id: true }, take: 1 },
+            movimientos: { where: PAGO_VIGENTE, select: { id: true }, take: 1 },
           },
         },
       },

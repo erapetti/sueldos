@@ -330,7 +330,11 @@ export async function anularLiquidacionConfirmada(entrada: unknown) {
     }
 
     // §7.6.1 — si está pagada, el único camino es la complementaria.
-    const pagada = liquidacion.movimientos.some((m) => m.tipo === 'PAGO')
+    // Un pago anulado (él y su contra-asiento) no cuenta: la liquidación vuelve a estar sin pagar.
+    const pagosAnulados = new Set(liquidacion.movimientos.map((m) => m.reversaDeId))
+    const pagada = liquidacion.movimientos.some(
+      (m) => m.tipo === 'PAGO' && !m.reversaDeId && !pagosAnulados.has(m.id),
+    )
     if (pagada) {
       throw new ErrorNegocio(
         'La liquidación ya fue pagada: no se puede anular. Generá una liquidación complementaria por la diferencia.',

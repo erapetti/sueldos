@@ -38,6 +38,7 @@ import { resumirLicencia } from '@/lib/calculo/licenciaResumen'
 import { lineasDeSalarioVacacional } from '@/lib/calculo/licenciaLineas'
 import { aColumnaCantidad } from '@/lib/db/mapeo'
 import { evaluarLicencia } from '@/lib/liquidacion/licencia'
+import { PAGO_VIGENTE } from '@/lib/liquidacion/pago'
 import {
   crearAsientosDeLiquidacion,
   crearLiquidacionConfirmada,
@@ -276,7 +277,7 @@ export async function borrarLicencia(licenciaId: string) {
 
     if (licencia.liquidacion) {
       const pagos = await prisma.cuentaCorriente.count({
-        where: { liquidacionId: licencia.liquidacion.id, tipo: 'PAGO' },
+        where: { liquidacionId: licencia.liquidacion.id, ...PAGO_VIGENTE },
       })
       if (pagos > 0) {
         throw new ErrorNegocio(

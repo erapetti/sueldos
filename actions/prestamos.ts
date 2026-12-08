@@ -19,7 +19,7 @@ import {
   pagoBancario,
   prestamo as esquemaPrestamo,
 } from '@/lib/validacion/esquemas'
-import { INCLUIR_PAGOS, pagoDeLiquidacion } from '@/lib/liquidacion/pago'
+import { INCLUIR_PAGOS, PAGO_VIGENTE, pagoDeLiquidacion } from '@/lib/liquidacion/pago'
 import { aporteBpsALaFecha, libroALaFecha } from '@/lib/consultas/aporteBps'
 import { aISO, hoy, parseFechaISO } from '@/lib/format/dates'
 
@@ -389,11 +389,11 @@ export async function liquidacionesParaPago(empleadoId: string) {
         OR: [
           {
             totalAPagarFormal: { gt: 0 },
-            movimientos: { none: { tipo: 'PAGO', libro: 'FORMAL' } },
+            movimientos: { none: { ...PAGO_VIGENTE, libro: 'FORMAL' } },
           },
           {
             totalAPagarInformal: { gt: 0 },
-            movimientos: { none: { tipo: 'PAGO', libro: 'INFORMAL' } },
+            movimientos: { none: { ...PAGO_VIGENTE, libro: 'INFORMAL' } },
           },
         ],
       },

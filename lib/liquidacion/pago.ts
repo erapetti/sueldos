@@ -40,10 +40,24 @@ export function ultimoPago(liquidacion: FilaConPagos): Date | null {
   return liquidacion.movimientos.at(-1)?.fecha ?? null
 }
 
+/**
+ * §4.9 — un pago que **sigue valiendo**: ni es el contra-asiento de otro ni fue anulado por uno.
+ *
+ * Anular un pago inserta un contra-asiento que también es de tipo `PAGO`, con el mismo libro y la
+ * misma liquidación. Si alguien pregunta «¿hay un pago?» con solo `tipo: 'PAGO'`, el par
+ * pago + anulación sigue contando como cobrado. Todo lo que decide algo a partir de los pagos —el
+ * estado de la liquidación, si se puede anular o borrar— tiene que filtrar con esto.
+ */
+export const PAGO_VIGENTE = {
+  tipo: 'PAGO' as const,
+  reversaDeId: null,
+  reversas: { none: {} },
+} as const
+
 /** Lo que necesita el `include` de Prisma para que `pagoDeLiquidacion` pueda leer la fila. */
 export const INCLUIR_PAGOS = {
   movimientos: {
-    where: { tipo: 'PAGO' as const },
+    where: PAGO_VIGENTE,
     select: { libro: true, fecha: true },
     orderBy: { fecha: 'asc' as const },
   },

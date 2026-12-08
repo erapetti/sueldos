@@ -235,6 +235,9 @@ function sqlLiquidaciones(m0: string, m1: string, aguinaldo: string) {
         MAX(libro = 'INFORMAL') AS pago_informal
       FROM cuenta_corriente
       WHERE tipo = 'PAGO' AND liquidacion_id IS NOT NULL
+        -- un pago anulado y su contra-asiento no cuentan (§4.9)
+        AND reversa_de_id IS NULL
+        AND id NOT IN (SELECT reversa_de_id FROM cuenta_corriente WHERE reversa_de_id IS NOT NULL)
       GROUP BY liquidacion_id
     ) pagos ON pagos.liquidacion_id = l.id
     WHERE l.estado = 'CONFIRMADA'
