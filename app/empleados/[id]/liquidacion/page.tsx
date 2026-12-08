@@ -17,7 +17,7 @@ import type { LineaLiquidacion } from '@/lib/calculo/tipos'
 import type { LiquidacionPrevia } from '@/lib/liquidacion/previas'
 import { liquidacionGuardada } from '@/lib/liquidacion/guardada'
 import { pagosDelPeriodo } from '@/lib/liquidacion/pagos'
-import { estadoVisible } from '@/lib/liquidacion/estadoVisible'
+import { estadoVisible, ultimaVigente } from '@/lib/liquidacion/estadoVisible'
 import { listarLiquidaciones, totalPorPeriodo } from '@/lib/consultas/ficha'
 import { ErrorDatosFaltantes } from '@/lib/calculo/errores'
 import { aISO, aPeriodoISO } from '@/lib/format/dates'
@@ -55,16 +55,7 @@ function estadoDelPeriodo(
   periodoISO: string,
   tipo: TipoPeriodo,
 ) {
-  const vigentes = liquidaciones.filter(
-    (l) => l.periodoISO === periodoISO && l.tipo === tipo && l.estado !== 'ANULADA',
-  )
-  // La de secuencia más alta, buscada y no tomada de la punta: en qué orden vienen es cosa de
-  // la vista Lista, que ya las dio vuelta una vez.
-  const ultima = vigentes.reduce<(typeof vigentes)[number] | null>(
-    (mayor, l) => (mayor === null || l.secuencia > mayor.secuencia ? l : mayor),
-    null,
-  )
-  return estadoVisible(ultima)
+  return estadoVisible(ultimaVigente(liquidaciones, periodoISO, tipo))
 }
 
 export default async function PaginaLiquidacion({

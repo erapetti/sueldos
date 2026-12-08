@@ -9,7 +9,7 @@
  */
 import { EstadoLiquidacion } from '@/components/dominio/EstadoLiquidacion'
 import { Tabla, type Columna } from '@/components/dominio/Tabla'
-import { estadoVisible } from '@/lib/liquidacion/estadoVisible'
+import { estadoVisible, ultimaVigente } from '@/lib/liquidacion/estadoVisible'
 import { formatearImporte, formatearImporteEntero, todosEnteros } from '@/lib/format/money'
 import { ETIQUETA_TIPO_LIQUIDACION } from '@/constants/etiquetas'
 
@@ -40,24 +40,31 @@ export function ListaLiquidaciones({
   totalesPorPeriodo: Record<string, string>
 }) {
   /**
-   * A dónde lleva cada fila. Van tres cosas en el enlace, y cada una arregla algo distinto:
+   * A dónde lleva cada fila:
    *
+   *  - **La última vigente del período no lleva el id**: abre el detalle del período, el mismo
+   *    que se alcanza con las flechas, con el cálculo de hoy y la diferencia contra lo liquidado.
+   *    Así las dos entradas muestran lo mismo.
+   *  - **Las demás sí**: la #1 de un mes que ya tiene #2, o una anulada, solo se pueden ver tal
+   *    como quedaron guardadas, y para eso hace falta el id. Va el id y no el número de secuencia
+   *    porque la secuencia no identifica una fila: al anular la #1 y volver a confirmar quedan
+   *    dos filas #1.
    *  - `vista=detalle`, porque la Lista y el Detalle son la misma pantalla y el conmutador es
    *    estado del componente: sin decirlo, el clic cambiaba el mes y dejaba la Lista puesta.
-   *  - `liquidacion`, el id de **esta** fila, porque un mes puede tener varias (§7.6.1) y la
-   *    fila es una de ellas y no el mes entero. Va el id y no el número de secuencia porque
-   *    la secuencia no identifica una fila: al anular la #1 y volver a confirmar quedan dos
-   *    filas #1, y las dos están en la Lista.
    *  - `tipo`, para que el aguinaldo abra su pantalla y no el mensual del mismo mes.
    *
    * El salario vacacional (§7.11) no tiene pantalla de detalle ni lugar en la secuencia de
-   * períodos, así que su fila lleva al mensual de ese mes, que es a donde llevaban todas
-   * antes de esto.
+   * períodos, así que su fila lleva al mensual de ese mes.
    */
+  const ultimas = new Set(
+    liquidaciones
+      .map((l) => ultimaVigente(liquidaciones, l.periodoISO, l.tipo)?.id)
+      .filter((id): id is string => id !== undefined),
+  )
   const detalleDe = (l: FilaLiquidacion) => {
     const partes = [`periodo=${l.periodoISO.slice(0, 7)}`]
     if (l.tipo === 'AGUINALDO') partes.push('tipo=aguinaldo')
-    if (l.tipo === 'MENSUAL') partes.push(`liquidacion=${l.id}`)
+    if (l.tipo === 'MENSUAL' && !ultimas.has(l.id)) partes.push(`liquidacion=${l.id}`)
     partes.push('vista=detalle')
     return `/empleados/${empleadoId}/liquidacion?${partes.join('&')}`
   }
@@ -72,9 +79,18 @@ export function ListaLiquidaciones({
 
   const columnas: Columna<FilaLiquidacion>[] = [
     // El período es la puerta al detalle de ese mes, y con él toda la fila.
-    { clave: 'periodo', etiqueta: 'Período', className: 'capitalize', celda: (l) => l.periodo },
+    // El número de secuencia va con el mes: la fila es **esa** liquidación del mes, y el chip
+    // de más abajo habla de ella.
+    {
+      clave: 'periodo',
+      etiqueta: 'Período',
+      celda: (l) => (
+        <>
+          <span className="capitalize">{l.periodo}</span> #{l.secuencia}
+        </>
+      ),
+    },
     { clave: 'tipo', etiqueta: 'Tipo', celda: (l) => ETIQUETA_TIPO_LIQUIDACION[l.tipo] ?? l.tipo },
-    { clave: 'secuencia', etiqueta: 'Secuencia', numerica: true, celda: (l) => `#${l.secuencia}` },
     { clave: 'creada', etiqueta: 'Creada', className: 'tabular', celda: (l) => l.creadaEn },
     {
       clave: 'total',
