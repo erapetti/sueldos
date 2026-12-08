@@ -26,8 +26,10 @@ export type PagoDeLiquidacion = {
 }
 
 /**
- * Los pagos del período, del más viejo al más nuevo, que es el orden en que se fue cobrando.
- * Con `liquidacionId` se acotan a **una** liquidación, que es lo que muestra su pantalla.
+ * Los pagos del período agrupados por liquidación y, dentro de cada una, por libro (el formal
+ * primero, que es el orden del enum en la base); en cada grupo, del más viejo al más nuevo, que
+ * es el orden en que se fue cobrando. Con `liquidacionId` se acotan a **una** liquidación, que es
+ * lo que muestra su pantalla.
  *
  * Los contra-asientos no son filas: no son pagos, son la anulación de uno. El pago anulado sí
  * queda, marcado por sus `reversas`.
@@ -55,7 +57,12 @@ export async function pagosDelPeriodo(
       reversas: { select: { id: true } },
       liquidacion: { select: { secuencia: true } },
     },
-    orderBy: [{ fecha: 'asc' }, { creadoEn: 'asc' }],
+    orderBy: [
+      { liquidacion: { secuencia: 'asc' } },
+      { libro: 'asc' },
+      { fecha: 'asc' },
+      { creadoEn: 'asc' },
+    ],
   })
 
   return pagos.map((p) => ({
