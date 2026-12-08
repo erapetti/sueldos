@@ -69,6 +69,7 @@ export function Tabla<T extends { id: string }>({
   columnas,
   filas,
   hrefDetalle,
+  alAbrir,
   vacio,
   claseDeFila,
   className,
@@ -80,6 +81,12 @@ export function Tabla<T extends { id: string }>({
    * columna pasa a ser el enlace y la fila entera lleva al mismo lado.
    */
   hrefDetalle?: (fila: T) => string
+  /**
+   * Se llama al abrir una fila, por el enlace o por la fila. Existe para cuando el estado de la
+   * pantalla cambia con el clic aunque la URL de destino sea la misma que la actual: en ese caso
+   * `Link` no navega y no hay otra forma de enterarse.
+   */
+  alAbrir?: (fila: T) => void
   /** Qué decir cuando no hay ninguna fila. Sin esto, la tabla vacía no dice nada. */
   vacio?: React.ReactNode
   /** Clases de una fila concreta: las anuladas van atenuadas, las reversas en gris. */
@@ -100,7 +107,11 @@ export function Tabla<T extends { id: string }>({
         {i === 0 && hrefDetalle ? (
           <>
             <span className="flex flex-wrap items-center gap-2">
-              <Link href={hrefDetalle(fila)} className={ENLACE_PRINCIPAL}>
+              <Link
+                href={hrefDetalle(fila)}
+                onClick={() => alAbrir?.(fila)}
+                className={ENLACE_PRINCIPAL}
+              >
                 {c.celda(fila)}
               </Link>
               {c.alLado?.(fila)}
@@ -144,6 +155,7 @@ export function Tabla<T extends { id: string }>({
                 <FilaConDetalle
                   key={fila.id}
                   href={hrefDetalle(fila)}
+                  alAbrir={alAbrir && (() => alAbrir(fila))}
                   className={claseDeFila?.(fila)}
                 >
                   {celdas(fila)}

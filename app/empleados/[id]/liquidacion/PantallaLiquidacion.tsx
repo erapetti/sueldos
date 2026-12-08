@@ -530,6 +530,7 @@ export function PantallaLiquidacion(props: {
           empleadoId={props.empleadoId}
           liquidaciones={props.liquidaciones}
           totalesPorPeriodo={props.totalesPorPeriodo}
+          alAbrir={() => setModoLista(false)}
         />
       ) : (
         <>

@@ -33,11 +33,18 @@ export function ListaLiquidaciones({
   empleadoId,
   liquidaciones,
   totalesPorPeriodo,
+  alAbrir,
 }: {
   empleadoId: string
   liquidaciones: FilaLiquidacion[]
   /** Total del período agrupando secuencias (§7.6.1), por `periodoISO|tipo`. */
   totalesPorPeriodo: Record<string, string>
+  /**
+   * Pasa la pantalla a Detalle. Hace falta porque el enlace de la última secuencia del mes
+   * puede ser la URL actual (se entró a ese mes, se pasó a Lista y se vuelve a él): `Link` no
+   * navega, la URL no cambia y `useModoLista` no se entera de que se pidió `vista=detalle`.
+   */
+  alAbrir: () => void
 }) {
   /**
    * A dónde lleva cada fila:
@@ -123,6 +130,7 @@ export function ListaLiquidaciones({
       columnas={columnas}
       filas={liquidaciones}
       hrefDetalle={detalleDe}
+      alAbrir={alAbrir}
       claseDeFila={(l) => (l.estado === 'ANULADA' ? 'opacity-60' : undefined)}
       vacio="Todavía no hay liquidaciones confirmadas."
     />

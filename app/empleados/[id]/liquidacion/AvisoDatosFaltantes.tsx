@@ -83,6 +83,7 @@ export function AvisoDatosFaltantes({
           empleadoId={empleadoId}
           liquidaciones={liquidaciones}
           totalesPorPeriodo={totalesPorPeriodo}
+          alAbrir={() => setModoLista(false)}
         />
       ) : (
       <div className="rounded-card border border-destructive/40 bg-destructive/5 px-[22px] py-5">

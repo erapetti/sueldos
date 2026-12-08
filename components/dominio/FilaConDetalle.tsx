@@ -30,10 +30,13 @@ const CONTROLES_PROPIOS = 'a, button, input, select, textarea, label, [role="men
 
 export function FilaConDetalle({
   href,
+  alAbrir,
   className,
   children,
 }: {
   href: string
+  /** Qué hacer además de navegar: sirve cuando el destino puede ser la URL en la que ya se está. */
+  alAbrir?: () => void
   className?: string
   children: React.ReactNode
 }) {
@@ -58,6 +61,7 @@ export function FilaConDetalle({
         if ((e.target as HTMLElement).closest(CONTROLES_PROPIOS)) return
         // Arrastrar para seleccionar texto termina en un clic sobre la fila, y no es navegar.
         if (window.getSelection()?.toString()) return
+        alAbrir?.()
         router.push(href)
       }}
     >
