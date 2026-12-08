@@ -64,9 +64,14 @@ export function NavegadorDePeriodo({
   /**
    * Las flechas dejan atrás la secuencia y la vista pedidas: la #2 de setiembre no dice nada
    * de octubre, y la vista es del que la está mirando, no del mes.
+   *
+   * `scroll: false` deja la página donde estaba: así la flecha queda bajo el puntero y se
+   * puede ir varios meses para atrás a fuerza de clics, sin tener que volver a buscarla.
    */
   function ir(destino: PeriodoLiquidable) {
-    router.push(`/empleados/${empleadoId}/liquidacion?${consultaDePeriodo(destino)}`)
+    router.push(`/empleados/${empleadoId}/liquidacion?${consultaDePeriodo(destino)}`, {
+      scroll: false,
+    })
   }
 
   return (
