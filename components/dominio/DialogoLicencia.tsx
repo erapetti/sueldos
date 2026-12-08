@@ -16,6 +16,7 @@ import { SelectorFecha } from './SelectorFecha'
 import { DialogoDeAccion } from './DialogoDeAccion'
 import type { DialogoNovedadProps } from './DialogoPagoAdicional'
 import { useAccion } from '@/hooks/useAccion'
+import { cn } from '@/lib/utils'
 import { previsualizarLicencia, proponerFechaHasta, registrarLicencia } from '@/actions/licencias'
 import { MINIMO_DIAS_FRACCIONADA, type ResumenDeLicencia } from '@/lib/calculo/licenciaResumen'
 import { aISO, formatearFecha, hoy, parseFechaISO } from '@/lib/format/dates'
@@ -26,6 +27,16 @@ import {
   formatearImporte,
   formatearNumero,
 } from '@/lib/format/money'
+
+/**
+ * Las tres celdas de Desde / Hasta / Cantidad: en pantalla ancha cada una ocupa las tres filas
+ * de la grilla y las toma con `subgrid` (ver el comentario de la grilla); en angosta se apilan.
+ * Los espacios entre rótulo, campo y error van como márgenes y no como `gap`, para que la fila
+ * del error no deje un hueco cuando está vacía.
+ */
+const COLUMNA = 'space-y-1.5 sm:row-span-3 sm:grid sm:grid-rows-subgrid sm:space-y-0'
+const ROTULO = 'sm:mb-1.5 sm:self-end'
+const ERROR = 'sm:mt-1.5'
 
 /**
  * El cuerpo se monta solo mientras el diálogo está abierto: así el formulario arranca limpio
@@ -175,10 +186,15 @@ function Cuerpo({
           §4.15.2 — las dos puntas van adentro del vínculo: no se goza licencia antes de entrar
           ni después del cese. Con el egreso cargado el calendario no ofrece esos días, y si se
           fuerzan el servidor los rechaza.
+
+          En pantalla ancha cada campo es una columna de una grilla de tres filas —rótulo,
+          campo y error— que las tres columnas comparten con `subgrid`. Así, si «Cantidad de
+          días hábiles» ocupa dos renglones, la fila de los rótulos crece para las tres y los
+          campos siguen alineados. Los rótulos van abajo de su celda, pegados a su campo.
         */}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="licencia-desde">Desde</Label>
+        <div className="grid gap-3 sm:grid-cols-3 sm:grid-rows-[auto_auto_auto] sm:gap-y-0">
+          <div className={COLUMNA}>
+            <Label className={ROTULO} htmlFor="licencia-desde">Desde</Label>
             <SelectorFecha
               id="licencia-desde"
               valor={desde}
@@ -189,12 +205,12 @@ function Cuerpo({
               aria-label="Primer día de la licencia"
             />
             {campos.fechaDesde ? (
-              <p className="text-sm text-destructive">{campos.fechaDesde}</p>
+              <p className={cn(ERROR, 'text-sm text-destructive')}>{campos.fechaDesde}</p>
             ) : null}
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="licencia-hasta">Hasta</Label>
+          <div className={COLUMNA}>
+            <Label className={ROTULO} htmlFor="licencia-hasta">Hasta</Label>
             <SelectorFecha
               id="licencia-hasta"
               valor={hasta}
@@ -205,12 +221,12 @@ function Cuerpo({
               aria-label="Último día de la licencia"
             />
             {campos.fechaHasta ? (
-              <p className="text-sm text-destructive">{campos.fechaHasta}</p>
+              <p className={cn(ERROR, 'text-sm text-destructive')}>{campos.fechaHasta}</p>
             ) : null}
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="licencia-dias">Cantidad de días hábiles</Label>
+          <div className={COLUMNA}>
+            <Label className={ROTULO} htmlFor="licencia-dias">Cantidad de días hábiles</Label>
             <Input
               id="licencia-dias"
               inputMode="numeric"
