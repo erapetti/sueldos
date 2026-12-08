@@ -117,8 +117,8 @@ export default async function PaginaLiquidacion({
    * empleada, esté liquidada o no.
    *
    * Las dos miran el **período siguiente de la secuencia** y no el mes: desde el mensual de
-   * junio se avanza a su aguinaldo —el mes es el mismo— y desde el aguinaldo de diciembre no,
-   * porque el que sigue es enero del año que viene.
+   * mayo se avanza al aguinaldo de junio —el mes que sigue— y desde el mensual de diciembre
+   * no, porque el que sigue es enero del año que viene.
    */
   const puedeRetroceder = mesEnRango(anteriorPeriodo(actual).periodo, rango)
   const puedeAvanzar = mesEnRango(siguientePeriodo(actual).periodo, rango)
@@ -253,7 +253,15 @@ export default async function PaginaLiquidacion({
   } catch (e) {
     if (e instanceof ErrorDatosFaltantes) {
       // §6.8 — no se muestran números parciales: solo el cartel con lo que falta.
-      return <AvisoDatosFaltantes {...comunes} tipo={actual.tipo} faltantes={e.faltantes} />
+      return (
+        <AvisoDatosFaltantes
+          {...comunes}
+          {...delNavegador}
+          tipo={actual.tipo}
+          faltantes={e.faltantes}
+          estado={estado}
+        />
+      )
     }
     throw e
   }
