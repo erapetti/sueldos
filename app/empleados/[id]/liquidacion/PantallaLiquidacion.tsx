@@ -666,11 +666,13 @@ export function PantallaLiquidacion(props: {
                       className={cn(
                         'border-b last:border-0',
                         linea.destacada && 'bg-muted/90 font-semibold',
-                        linea.codigo === 'MATERIA_GRAVADA' && 'bg-muted/60 font-medium',
+                        // El total del semestre lleva el mismo estilo que la materia gravada: es el
+                        // corte visual entre lo que se suma y el aguinaldo que sale de sumarlo.
+                        (linea.codigo === 'MATERIA_GRAVADA' ||
+                          linea.codigo === CODIGOS.AGUINALDO_SEMESTRE) &&
+                          'bg-muted/60 font-medium',
                         // §7.7 — lo que se suma para llegar al aguinaldo se lee más bajo que él.
                         linea.codigo === CODIGOS.AGUINALDO_MES && 'text-muted-foreground',
-                        linea.codigo === CODIGOS.AGUINALDO_SEMESTRE && 'font-medium',
-                        linea.codigo === CODIGOS.AGUINALDO && 'font-semibold',
                       )}
                     >
                       <td className="py-3 pr-2 pl-[22px]">{linea.descripcion}</td>

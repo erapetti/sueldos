@@ -10,7 +10,7 @@
 import { EstadoLiquidacion } from '@/components/dominio/EstadoLiquidacion'
 import { Tabla, type Columna } from '@/components/dominio/Tabla'
 import { estadoVisible } from '@/lib/liquidacion/estadoVisible'
-import { formatearImporte } from '@/lib/format/money'
+import { formatearImporte, formatearImporteEntero, todosEnteros } from '@/lib/format/money'
 import { ETIQUETA_TIPO_LIQUIDACION } from '@/constants/etiquetas'
 
 export type FilaLiquidacion = {
@@ -62,6 +62,14 @@ export function ListaLiquidaciones({
     return `/empleados/${empleadoId}/liquidacion?${partes.join('&')}`
   }
 
+  // §1.3 de las notas — el `,00` sobra si no hay centavos en ninguna de las dos columnas.
+  const importe = todosEnteros([
+    ...liquidaciones.map((l) => l.totalAPagar),
+    ...Object.values(totalesPorPeriodo),
+  ])
+    ? formatearImporteEntero
+    : formatearImporte
+
   const columnas: Columna<FilaLiquidacion>[] = [
     // El período es la puerta al detalle de ese mes, y con él toda la fila.
     { clave: 'periodo', etiqueta: 'Período', className: 'capitalize', celda: (l) => l.periodo },
@@ -72,14 +80,14 @@ export function ListaLiquidaciones({
       clave: 'total',
       etiqueta: 'Total',
       numerica: true,
-      celda: (l) => formatearImporte(l.totalAPagar),
+      celda: (l) => importe(l.totalAPagar),
     },
     {
       clave: 'total-periodo',
       etiqueta: 'Total del período',
       numerica: true,
       className: 'text-muted-foreground',
-      celda: (l) => formatearImporte(totalesPorPeriodo[`${l.periodoISO}|${l.tipo}`] ?? '0'),
+      celda: (l) => importe(totalesPorPeriodo[`${l.periodoISO}|${l.tipo}`] ?? '0'),
     },
     {
       clave: 'estado',
