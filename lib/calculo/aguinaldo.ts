@@ -173,7 +173,7 @@ const DOCE = new Decimal(12)
 
 /**
  * §7.7 — las líneas del aguinaldo, sin cierre: una por mes con su remuneración, el total del
- * semestre, «Aguinaldo (Σ / 12)» y, en la tabla formal si aporta, la prima por presentismo, la
+ * semestre, «Aguinaldo (total del semestre / 12)» y, en la tabla formal si aporta, la prima por presentismo, la
  * materia gravada y los descuentos.
  *
  * La prima se calcula sobre el aguinaldo sin redondear (§6.7: el redondeo es de la línea):
@@ -220,7 +220,7 @@ export function lineasDeAguinaldo(
     lineas.push({
       tabla,
       codigo: CODIGOS.AGUINALDO,
-      descripcion: 'Aguinaldo (Σ / 12)',
+      descripcion: 'Aguinaldo (total del semestre / 12)',
       cantidad: null,
       valorUnitario: suma,
       importe: aguinaldo,

@@ -24,3 +24,28 @@ export function estadoVisible(
   if (!liquidacion) return 'SIN_CONFIRMAR'
   return liquidacion.estado === 'ANULADA' ? 'ANULADA' : liquidacion.pago
 }
+
+/**
+ * La última liquidación **vigente** de un período y un tipo: la de secuencia más alta entre las
+ * que no están anuladas, o `null` si no hay ninguna. Es la que el detalle del período muestra
+ * recalculada, y por eso la Lista enlaza a ella sin el id.
+ *
+ * Se busca por secuencia y no por posición: en qué orden vienen las filas es cosa de quien las
+ * pide.
+ */
+export function ultimaVigente<T extends { periodoISO: string; tipo: string; secuencia: number; estado: string }>(
+  liquidaciones: readonly T[],
+  periodoISO: string,
+  tipo: string,
+): T | null {
+  return liquidaciones.reduce<T | null>(
+    (mayor, l) =>
+      l.periodoISO === periodoISO &&
+      l.tipo === tipo &&
+      l.estado !== 'ANULADA' &&
+      (mayor === null || l.secuencia > mayor.secuencia)
+        ? l
+        : mayor,
+    null,
+  )
+}

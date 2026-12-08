@@ -25,6 +25,8 @@ const ORDEN_DE_LIQUIDACIONES = [
   { periodo: 'desc' },
   { tipo: 'asc' },
   { secuencia: 'desc' },
+  // Dos filas con la misma secuencia —una anulada y la que la reemplazó—: la nueva primero.
+  { creadoEn: 'desc' },
 ] satisfies Prisma.LiquidacionOrderByWithRelationInput[]
 
 type LiquidacionConPagos = Prisma.LiquidacionGetPayload<{ include: typeof INCLUIR_PAGOS }>
