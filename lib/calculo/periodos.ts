@@ -1,11 +1,13 @@
 /**
  * §7.6 y §7.7 — la secuencia de períodos liquidables de una empleada.
  *
- * El aguinaldo no es una pantalla aparte: es **un período más**, que se intercala después de
- * junio y de diciembre. Así el año tiene catorce paradas en vez de doce, y el selector de la
- * pantalla de liquidación las recorre en orden:
+ * El aguinaldo no es una pantalla aparte: es **un período más**, que se intercala **antes** del
+ * mensual de junio y del de diciembre. Se paga hacia mitad de mes y su semestre termina el mes
+ * anterior (§7.7: junio = dic … may; diciembre = jun … nov), así que va entre las liquidaciones
+ * de mayo y de junio, y entre las de noviembre y de diciembre. Con eso el año tiene catorce
+ * paradas en vez de doce, y el selector de la pantalla de liquidación las recorre en orden:
  *
- *     … Mayo · Junio · ½ Aguinaldo Junio · Julio … Diciembre · ½ Aguinaldo Diciembre · Enero …
+ *     … Mayo · ½ Aguinaldo Junio · Junio · Julio … Noviembre · ½ Aguinaldo Diciembre · Diciembre · Enero …
  *
  * El tipo `SALARIO_VACACIONAL` (§7.11) no entra en esta secuencia: se genera al registrar una
  * licencia, en la fecha que corresponda, y no tiene un lugar fijo en el calendario.
@@ -62,25 +64,25 @@ export function vistaDesdeUrl(valor: string | undefined): VistaDeLiquidacion | n
 }
 
 /**
- * El siguiente en la secuencia. Después del mensual de junio o diciembre viene su aguinaldo,
- * y después del aguinaldo, el mensual del mes siguiente.
+ * El siguiente en la secuencia. Antes del mensual de junio o diciembre viene su aguinaldo: el
+ * mensual de mayo sigue con el ½ aguinaldo de junio, y este con el mensual de junio.
  */
 export function siguientePeriodo(actual: PeriodoLiquidable): PeriodoLiquidable {
-  if (actual.tipo === 'MENSUAL' && esMesDeAguinaldo(actual.periodo)) {
-    return { periodo: actual.periodo, tipo: 'AGUINALDO' }
+  if (actual.tipo === 'AGUINALDO') {
+    return { periodo: actual.periodo, tipo: 'MENSUAL' }
   }
-  return { periodo: sumarMeses(actual.periodo, 1), tipo: 'MENSUAL' }
+  const mesSiguiente = sumarMeses(actual.periodo, 1)
+  return esMesDeAguinaldo(mesSiguiente)
+    ? { periodo: mesSiguiente, tipo: 'AGUINALDO' }
+    : { periodo: mesSiguiente, tipo: 'MENSUAL' }
 }
 
 /** El anterior en la secuencia: el espejo de `siguientePeriodo`. */
 export function anteriorPeriodo(actual: PeriodoLiquidable): PeriodoLiquidable {
-  if (actual.tipo === 'AGUINALDO') {
-    return { periodo: actual.periodo, tipo: 'MENSUAL' }
+  if (actual.tipo === 'MENSUAL' && esMesDeAguinaldo(actual.periodo)) {
+    return { periodo: actual.periodo, tipo: 'AGUINALDO' }
   }
-  const mesAnterior = sumarMeses(actual.periodo, -1)
-  return esMesDeAguinaldo(mesAnterior)
-    ? { periodo: mesAnterior, tipo: 'AGUINALDO' }
-    : { periodo: mesAnterior, tipo: 'MENSUAL' }
+  return { periodo: sumarMeses(actual.periodo, -1), tipo: 'MENSUAL' }
 }
 
 /** Lo que se lee entre las dos flechas. */

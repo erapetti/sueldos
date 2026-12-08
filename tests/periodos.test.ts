@@ -1,6 +1,6 @@
 /**
- * §7.6 y §7.7 — la secuencia de períodos liquidables, con el aguinaldo intercalado después de
- * junio y de diciembre. Es lo que recorren las flechas de la pantalla de liquidación.
+ * §7.6 y §7.7 — la secuencia de períodos liquidables, con el aguinaldo intercalado antes del
+ * mensual de junio y del de diciembre. Es lo que recorren las flechas de la pantalla de liquidación.
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -45,17 +45,17 @@ describe('§7.7 el año tiene catorce períodos', () => {
       '2026-03 MENSUAL',
       '2026-04 MENSUAL',
       '2026-05 MENSUAL',
-      '2026-06 MENSUAL',
       '2026-06 AGUINALDO',
+      '2026-06 MENSUAL',
       '2026-07 MENSUAL',
       '2026-08 MENSUAL',
       '2026-09 MENSUAL',
       '2026-10 MENSUAL',
       '2026-11 MENSUAL',
-      '2026-12 MENSUAL',
       '2026-12 AGUINALDO',
+      '2026-12 MENSUAL',
     ])
-    // El siguiente del aguinaldo de diciembre es enero del año que viene.
+    // El siguiente del mensual de diciembre es enero del año que viene.
     expect(clave(actual)).toBe('2027-01 MENSUAL')
   })
 
@@ -73,13 +73,17 @@ describe('§7.7 el año tiene catorce períodos', () => {
     }
   })
 
-  it('atrás desde julio cae en el aguinaldo de junio, no en el mensual', () => {
-    expect(clave(anteriorPeriodo(mensual(2026, 7)))).toBe('2026-06 AGUINALDO')
-    expect(clave(anteriorPeriodo(aguinaldo(2026, 6)))).toBe('2026-06 MENSUAL')
+  it('el aguinaldo va entre el mensual anterior y el de su mes', () => {
+    expect(clave(siguientePeriodo(mensual(2026, 5)))).toBe('2026-06 AGUINALDO')
+    expect(clave(anteriorPeriodo(mensual(2026, 6)))).toBe('2026-06 AGUINALDO')
+    expect(clave(anteriorPeriodo(aguinaldo(2026, 6)))).toBe('2026-05 MENSUAL')
+    expect(clave(siguientePeriodo(mensual(2026, 11)))).toBe('2026-12 AGUINALDO')
+    expect(clave(anteriorPeriodo(mensual(2026, 12)))).toBe('2026-12 AGUINALDO')
+    expect(clave(anteriorPeriodo(aguinaldo(2026, 12)))).toBe('2026-11 MENSUAL')
   })
 
-  it('atrás desde enero cae en el aguinaldo de diciembre del año anterior', () => {
-    expect(clave(anteriorPeriodo(mensual(2026, 1)))).toBe('2025-12 AGUINALDO')
+  it('atrás desde enero cae en el mensual de diciembre del año anterior', () => {
+    expect(clave(anteriorPeriodo(mensual(2026, 1)))).toBe('2025-12 MENSUAL')
   })
 
   it('la etiqueta distingue el aguinaldo del mes', () => {
@@ -155,8 +159,9 @@ describe('el rango de meses que recorre el selector', () => {
 
   it('el aguinaldo del último mes sí se alcanza, porque es el mismo mes', () => {
     const r = rango(fecha(2025, 3, 17), fecha(2026, 6, 30))
-    expect(mesEnRango(siguientePeriodo(mensual(2026, 6)).periodo, r)).toBe(true)
-    expect(mesEnRango(siguientePeriodo(aguinaldo(2026, 6)).periodo, r)).toBe(false)
+    expect(mesEnRango(siguientePeriodo(mensual(2026, 5)).periodo, r)).toBe(true)
+    expect(mesEnRango(siguientePeriodo(aguinaldo(2026, 6)).periodo, r)).toBe(true)
+    expect(mesEnRango(siguientePeriodo(mensual(2026, 6)).periodo, r)).toBe(false)
   })
 })
 
