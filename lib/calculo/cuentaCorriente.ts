@@ -12,6 +12,15 @@ import type { Libro } from './tipos'
 
 export const LIBROS: readonly Libro[] = ['FORMAL', 'INFORMAL']
 
+/**
+ * §7.5 — el concepto de un pago en su libro: el del informal avisa que no lleva aportes. Lo usa
+ * el diálogo para precargar el campo y el pago unificado para rotular cada uno de sus dos
+ * asientos a partir de un único concepto.
+ */
+export function conceptoDePagoEnLibro(base: string, libro: Libro): string {
+  return libro === 'INFORMAL' ? `${base} (sin aportes)` : base
+}
+
 export type MovimientoCalculo = {
   debe: Decimal
   haber: Decimal

@@ -9,12 +9,14 @@
  * afuera `liquidacionesParaPago`, así que acá no hay un estado «ya pagada» que dibujar.
  *
  * §4.9 — cada pago pertenece a un libro. Una liquidación con las dos tablas se paga con **dos
- * transferencias**, así que el diálogo se abre una vez por libro: al elegir la liquidación
- * ofrece el libro que todavía falta y precarga el monto de ese libro.
+ * asientos**, uno por libro. Con los dos sin pagar, el switch «Pago unificado» (encendido por
+ * defecto) los registra de una vez, cada uno por lo de su libro; apagado, el diálogo se abre
+ * una vez por libro: ofrece el libro que todavía falta y precarga el monto de ese libro.
  */
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import {
   Select,
   SelectContent,
@@ -27,7 +29,12 @@ import { CampoFijo, CampoMonto, CampoTexto } from './CampoMonto'
 import { DialogoDeAccion } from './DialogoDeAccion'
 import type { DialogoNovedadProps } from './DialogoPagoAdicional'
 import { useAccion } from '@/hooks/useAccion'
-import { liquidacionesParaPago, registrarPagoBancario } from '@/actions/prestamos'
+import {
+  liquidacionesParaPago,
+  registrarPagoBancario,
+  registrarPagoUnificado,
+} from '@/actions/prestamos'
+import { conceptoDePagoEnLibro } from '@/lib/calculo/cuentaCorriente'
 import {
   aISO,
   formatearPeriodo,
@@ -36,7 +43,7 @@ import {
   primerDiaDelMes,
   sumarMeses,
 } from '@/lib/format/dates'
-import { formatearImporte } from '@/lib/format/money'
+import { d, formatearImporte } from '@/lib/format/money'
 import { ETIQUETA_LIBRO, ETIQUETA_TIPO_LIQUIDACION } from '@/constants/etiquetas'
 
 type Libro = 'FORMAL' | 'INFORMAL'
@@ -73,14 +80,22 @@ function etiquetaDeLiquidacion(l: Liquidacion): string {
   return `${tipo} ${periodo}${secuencia} — ${formatearImporte(l.totalAPagar)}`
 }
 
-/** El concepto por defecto del pago: el período y, si es del otro libro, que no lleva BPS. */
-function conceptoDe(elegida: Liquidacion, deLibro: Libro): string {
+/**
+ * El concepto por defecto del pago: el período y, si es del otro libro, que no lleva BPS. Sin
+ * libro es el del pago unificado, que el servidor completa en cada asiento.
+ */
+function conceptoDe(elegida: Liquidacion, deLibro: Libro | null): string {
   const periodo = formatearPeriodo(parseFechaISO(elegida.periodo))
   const base =
     elegida.tipo === 'MENSUAL'
       ? `Sueldo ${periodo}`
       : `${ETIQUETA_TIPO_LIQUIDACION[elegida.tipo] ?? elegida.tipo} ${periodo}`
-  return deLibro === 'INFORMAL' ? `${base} (sin aportes)` : base
+  return deLibro ? conceptoDePagoEnLibro(base, deLibro) : base
+}
+
+/** §7.5 — el pago unificado se ofrece solo cuando los dos libros tienen algo que cobrar. */
+function admiteUnificado(liquidacion: Liquidacion | null | undefined): boolean {
+  return liquidacion?.faltan.length === 2
 }
 
 /** El libro que le falta cobrar; si no falta ninguno, el primero que la liquidación paga. */
@@ -105,7 +120,7 @@ export function DialogoPagoBancario(props: PropsPagoBancario) {
 
 function Cuerpo({ onCerrar, empleadoId, alias, vinculo, liquidacionFija }: PropsPagoBancario) {
   const router = useRouter()
-  const { ejecutar, enviando, campos } = useAccion<{ id: string }>()
+  const { ejecutar, enviando, campos } = useAccion<{ id: string } | { ids: string[] }>()
 
   const [fecha, setFecha] = useState<string | null>(aISO(hoy()))
   const [monto, setMonto] = useState('')
@@ -116,6 +131,7 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo, liquidacionFija }: Props
   const [liquidacionId, setLiquidacionId] = useState<string>(liquidacionFija ?? SIN_VINCULO)
   const [liquidaciones, setLiquidaciones] = useState<Liquidacion[]>([])
   const [libro, setLibro] = useState<Libro>('FORMAL')
+  const [unificado, setUnificado] = useState(true)
 
   /*
     Sincronización con el servidor: el setState va en el callback, no en el cuerpo del efecto.
@@ -136,7 +152,7 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo, liquidacionFija }: Props
         const sugerido = libroSugerido(fija, 'FORMAL')
         setLibro(sugerido)
         setMonto(montoDelLibro(fija, sugerido))
-        setConcepto(conceptoDe(fija, sugerido))
+        setConcepto(conceptoDe(fija, admiteUnificado(fija) ? null : sugerido))
         return
       }
 
@@ -158,7 +174,14 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo, liquidacionFija }: Props
     const sugerido = libroSugerido(elegida, libro)
     setLibro(sugerido)
     setMonto(montoDelLibro(elegida, sugerido))
-    setConcepto(conceptoDe(elegida, sugerido))
+    setConcepto(conceptoDe(elegida, admiteUnificado(elegida) && unificado ? null : sugerido))
+  }
+
+  /** Prender o apagar el pago unificado reprecarga el concepto: con o sin libro. */
+  function cambiarUnificado(valor: boolean) {
+    setUnificado(valor)
+    const elegida = liquidaciones.find((l) => l.id === liquidacionId)
+    if (elegida) setConcepto(conceptoDe(elegida, valor ? null : libro))
   }
 
   /** Cambiar de libro reprecarga el monto y el concepto de ese libro. */
@@ -186,17 +209,31 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo, liquidacionFija }: Props
   const librosACobrar = vinculada ? vinculada.faltan : LIBROS
   const libroDecidido = vinculada !== null && librosACobrar.length <= 1
 
+  /** §7.5 — los dos libros de una vez: el monto es la suma y no hay libro que elegir. */
+  const puedeUnificar = admiteUnificado(vinculada)
+  const esUnificado = puedeUnificar && unificado
+  const montoUnificado = vinculada
+    ? d(vinculada.totalAPagarFormal).plus(vinculada.totalAPagarInformal).toString()
+    : ''
+
   function guardar() {
     ejecutar(
       () =>
-        registrarPagoBancario({
-          empleadoId,
-          fecha,
-          monto,
-          libro,
-          concepto,
-          liquidacionId: liquidacionId === SIN_VINCULO ? null : liquidacionId,
-        }),
+        esUnificado
+          ? registrarPagoUnificado({
+              empleadoId,
+              fecha,
+              concepto,
+              liquidacionId,
+            })
+          : registrarPagoBancario({
+              empleadoId,
+              fecha,
+              monto,
+              libro,
+              concepto,
+              liquidacionId: liquidacionId === SIN_VINCULO ? null : liquidacionId,
+            }),
       {
         onExito: () => {
           onCerrar()
@@ -249,7 +286,39 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo, liquidacionFija }: Props
           </div>
         )}
 
-        {libroDecidido ? (
+        {puedeUnificar ? (
+          <div className="flex items-center justify-between gap-4 rounded-md border p-3">
+            <div>
+              <Label htmlFor="pago-banc-unificado">Pago unificado</Label>
+              <p className="text-sm text-muted-foreground">
+                {esUnificado
+                  ? 'Registra el pago de los dos libros, cada uno por lo suyo.'
+                  : 'Registra solo el libro elegido; el otro queda sin pagar.'}
+              </p>
+            </div>
+            <Switch
+              id="pago-banc-unificado"
+              checked={unificado}
+              onCheckedChange={cambiarUnificado}
+              disabled={enviando}
+            />
+          </div>
+        ) : null}
+
+        {esUnificado && vinculada ? (
+          <div className="space-y-1.5">
+            <Label>Libro</Label>
+            {/* Lo mismo que `CampoFijo`, pero con un renglón por libro. */}
+            <ul className="divide-y rounded-md border bg-muted/60 text-sm">
+              {vinculada.faltan.map((l) => (
+                <li key={l} className="flex justify-between px-3 py-2">
+                  <span>{ETIQUETA_LIBRO[l]}</span>
+                  <span className="tabular">{formatearImporte(montoDelLibro(vinculada, l))}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : libroDecidido ? (
           <CampoFijo
             id="pago-banc-libro"
             etiqueta="Libro"
@@ -307,11 +376,12 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo, liquidacionFija }: Props
         <CampoMonto
           id="pago-banc-monto"
           etiqueta="Monto"
-          valor={monto}
+          valor={esUnificado ? montoUnificado : monto}
           onChange={setMonto}
           error={campos.monto}
           disabled={enviando}
           soloLectura={vinculada !== null}
+          ayuda={esUnificado ? 'La suma de los dos libros.' : undefined}
         />
 
         <CampoTexto

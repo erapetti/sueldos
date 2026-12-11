@@ -366,6 +366,17 @@ export const pagoBancario = z.object({
   liquidacionId: idUuid.nullable().optional(),
 })
 
+/**
+ * §7.5 — el pago unificado: las dos transferencias de una liquidación que paga los dos libros,
+ * registradas de una vez. No lleva monto ni libro: los dos salen de la liquidación.
+ */
+export const pagoUnificado = z.object({
+  empleadoId: idUuid,
+  fecha: fechaNoFutura,
+  concepto: z.string().trim().min(1, 'El concepto es obligatorio').max(255),
+  liquidacionId: idUuid,
+})
+
 export const ajusteCuentaCorriente = z.object({
   empleadoId: idUuid,
   fecha: fechaNoFutura,

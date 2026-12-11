@@ -17,9 +17,11 @@ import {
   edicionConcepto,
   idUuid,
   pagoBancario,
+  pagoUnificado,
   prestamo as esquemaPrestamo,
 } from '@/lib/validacion/esquemas'
 import { INCLUIR_PAGOS, PAGO_VIGENTE, pagoDeLiquidacion } from '@/lib/liquidacion/pago'
+import { conceptoDePagoEnLibro } from '@/lib/calculo/cuentaCorriente'
 import { aporteBpsALaFecha, libroALaFecha } from '@/lib/consultas/aporteBps'
 import { aISO, hoy, parseFechaISO } from '@/lib/format/dates'
 
@@ -182,6 +184,71 @@ export async function registrarPagoBancario(entrada: unknown) {
     revalidatePath(`/empleados/${empleado.id}/pagos-bancarios`)
     revalidatePath('/empleados')
     return exito({ id: movimiento.id }, 'Pago registrado.')
+  })
+}
+
+/**
+ * §7.5 — pago unificado: una liquidación que paga los dos libros se cobra de una vez, con un
+ * asiento `PAGO` en cada libro por lo que le toca. Los montos salen de la liquidación y no del
+ * cliente, y los dos asientos van en una sola transacción: se graban los dos o ninguno.
+ *
+ * Solo vale con los **dos** libros pendientes; con uno ya pagado el pago es el de siempre.
+ */
+export async function registrarPagoUnificado(entrada: unknown) {
+  return ejecutar('prestamos.pagoUnificado', async (log) => {
+    const datos = validar(pagoUnificado, entrada)
+    const { usuario, empleado } = await exigirEdicion(datos.empleadoId)
+    log({ usuarioId: usuario.id, entidad: 'cuenta_corriente', entidadId: empleado.id })
+
+    const liquidacion = await prisma.liquidacion.findUnique({
+      where: { id: datos.liquidacionId },
+      include: INCLUIR_PAGOS,
+    })
+    if (!liquidacion || liquidacion.empleadoId !== empleado.id) {
+      throw new ErrorNegocio('La liquidación no corresponde a este empleado.')
+    }
+    if (liquidacion.estado !== 'CONFIRMADA') {
+      throw new ErrorNegocio('Solo se puede vincular el pago a una liquidación confirmada.')
+    }
+    const { faltan } = pagoDeLiquidacion(liquidacion)
+    if (faltan.length < 2) {
+      throw new ErrorNegocio(
+        'El pago unificado es para una liquidación con los dos libros sin pagar. Registrá el pago del libro que falta.',
+      )
+    }
+
+    const fecha = parseFechaISO(datos.fecha)
+    const concepto = datos.concepto.trim()
+    const ids = await prisma.$transaction(async (tx) => {
+      const creados: string[] = []
+      for (const libro of faltan) {
+        const monto =
+          libro === 'FORMAL' ? liquidacion.totalAPagarFormal : liquidacion.totalAPagarInformal
+        const movimiento = await tx.cuentaCorriente.create({
+          data: {
+            empleadoId: empleado.id,
+            fecha,
+            tipo: 'PAGO',
+            libro,
+            // §4.9 — el pago va al debe: cancela lo devengado.
+            debe: monto,
+            haber: '0',
+            concepto: conceptoDePagoEnLibro(concepto, libro),
+            liquidacionId: liquidacion.id,
+            creadoPor: usuario.id,
+            modificadoPor: usuario.id,
+          },
+        })
+        creados.push(movimiento.id)
+      }
+      return creados
+    })
+
+    log({ entidadId: ids.join(',') })
+    revalidatePath(`/empleados/${empleado.id}`)
+    revalidatePath(`/empleados/${empleado.id}/pagos-bancarios`)
+    revalidatePath('/empleados')
+    return exito({ ids }, 'Pagos registrados en los dos libros.')
   })
 }
 

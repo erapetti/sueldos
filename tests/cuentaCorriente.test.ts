@@ -10,6 +10,7 @@ import {
   conSaldoAcumulado,
   asientosDeLiquidacion,
   conceptoDeAsiento,
+  conceptoDePagoEnLibro,
   devengadoBruto,
   estadoDePago,
   repartirEnCuotas,
@@ -345,5 +346,14 @@ describe('reparto de un préstamo en cuotas (§7.4)', () => {
 
   it('una sola cuota es el monto entero', () => {
     expect(repartirEnCuotas(D(10000), 1).map((c) => c.toFixed(2))).toEqual(['10000.00'])
+  })
+})
+
+describe('§7.5 conceptoDePagoEnLibro', () => {
+  it('el informal avisa que no lleva aportes; el formal queda como está', () => {
+    expect(conceptoDePagoEnLibro('Sueldo agosto 2026', 'FORMAL')).toBe('Sueldo agosto 2026')
+    expect(conceptoDePagoEnLibro('Sueldo agosto 2026', 'INFORMAL')).toBe(
+      'Sueldo agosto 2026 (sin aportes)',
+    )
   })
 })
