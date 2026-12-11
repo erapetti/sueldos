@@ -11,7 +11,10 @@ import {
   puedeVer,
 } from '@/lib/auth/guards'
 import { calcularPeriodo } from '@/lib/liquidacion/datos'
-import { calcularAguinaldoDelPeriodo } from '@/lib/liquidacion/aguinaldo'
+import {
+  asistenciaCambioDesdeLaLiquidada,
+  calcularAguinaldoDelPeriodo,
+} from '@/lib/liquidacion/aguinaldo'
 import type { TotalesDeCierre } from '@/lib/calculo/cierre'
 import type { LineaLiquidacion } from '@/lib/calculo/tipos'
 import type { LiquidacionPrevia } from '@/lib/liquidacion/previas'
@@ -218,6 +221,7 @@ export default async function PaginaLiquidacion({
     valorHoraCalculado: string
     horasSemanales: string | null
     aguinaldoInformalIncluido?: boolean
+    asistenciaCambio?: boolean
   }
 
   let calculo: Calculo
@@ -239,6 +243,11 @@ export default async function PaginaLiquidacion({
         valorHoraCalculado: resultado.valorHoraCalculado.toFixed(2),
         // §5.2 — las del registro de salario vigente en el período, no las de hoy.
         horasSemanales: contexto.entrada.salario?.horasSemanales.toString() ?? null,
+        asistenciaCambio: await asistenciaCambioDesdeLaLiquidada(
+          id,
+          periodo,
+          contexto.entrada.faltas,
+        ),
       }
     }
   } catch (e) {
@@ -289,6 +298,7 @@ export default async function PaginaLiquidacion({
       {...delNavegador}
       tipo={actual.tipo}
       aguinaldoInformalIncluido={calculo.aguinaldoInformalIncluido}
+      asistenciaCambio={calculo.asistenciaCambio}
       estado={estado}
       // Sin secuencia en la URL se mira el período entero, no una liquidación concreta.
       mostrada={null}

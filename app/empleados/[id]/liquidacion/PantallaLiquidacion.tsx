@@ -201,6 +201,12 @@ export function PantallaLiquidacion(props: {
    * (un valor de la serie del aporte), para decir si la parte informal está incluida y dónde cambiarlo.
    */
   aguinaldoInformalIncluido?: boolean
+  /**
+   * §7.7 — solo en la mensual ya confirmada: las faltas que quitan la asistencia perfecta no
+   * son las que quedaron en la foto de la última confirmada. El aguinaldo lee la foto, así que
+   * aunque el importe no cambie hace falta una complementaria —de $ 0— que la renueve.
+   */
+  asistenciaCambio?: boolean
   puedeEditar: boolean
   /** El desglose a dibujar: el cálculo de hoy, o el guardado de la liquidación pedida. */
   lineas: LineaVista[]
@@ -401,8 +407,15 @@ export function PantallaLiquidacion(props: {
     (libro) => Number(props.porLibro[libro].aPagar) !== 0,
   )
 
+  /**
+   * §7.7 — sin diferencia de importe, igual hay complementaria que generar si cambiaron las
+   * faltas que cuentan para el presentismo: sale de $ 0, sin asientos, y queda pagada sola.
+   */
+  const soloCambiaLaAsistencia = !hayDiferencia && Boolean(props.asistenciaCambio)
+  const hayComplementaria = hayDiferencia || soloCambiaLaAsistencia
+
   /** El aviso de que la información cargada cambió después de confirmar. */
-  const parametrosCambiaron = mostrada === null && esComplementaria && hayDiferencia
+  const parametrosCambiaron = mostrada === null && esComplementaria && hayComplementaria
 
   /**
    * §7.6.1 — el cierre se muestra cuando explica algo.
@@ -452,7 +465,9 @@ export function PantallaLiquidacion(props: {
       ? `Falta el pago ${ultima.faltan.map((l) => ETIQUETA_LIBRO[l]).join(' y el pago ')}.`
       : null,
     parametrosCambiaron
-      ? 'La información ingresada cambió y es necesaria una liquidación complementaria.'
+      ? soloCambiaLaAsistencia
+        ? 'Cambiaron las faltas que cuentan para el presentismo. El importe del mes no cambia, pero hace falta una complementaria de $ 0 para que el aguinaldo las tome.'
+        : 'La información ingresada cambió y es necesaria una liquidación complementaria.'
       : null,
   ].filter((oracion) => oracion !== null)
 
@@ -969,7 +984,7 @@ export function PantallaLiquidacion(props: {
                   Generar complementaria
                 </BotonApagado>
               </>
-            ) : hayDiferencia ? (
+            ) : hayComplementaria ? (
               <Button onClick={() => setDialogo('COMPLEMENTARIA')} disabled={enviando}>
                 Generar complementaria
               </Button>
@@ -997,8 +1012,10 @@ export function PantallaLiquidacion(props: {
             confirmada» sin pagar dejó de existir, porque ese caso ahora no ofrece el botón.
           */
           <>
-            {motivoDeLaComplementaria(periodo, ultima)} Se generará una liquidación
-            complementaria por la diferencia de {formatearImporteEntero(props.totalAPagar)}.
+            {motivoDeLaComplementaria(periodo, ultima)}{' '}
+            {soloCambiaLaAsistencia
+              ? 'Se generará una liquidación complementaria de $ 0: no cambia ningún importe, solo las faltas que cuentan para el presentismo del aguinaldo.'
+              : `Se generará una liquidación complementaria por la diferencia de ${formatearImporteEntero(props.totalAPagar)}.`}
           </>
         }
         etiquetaConfirmar="Generar complementaria"

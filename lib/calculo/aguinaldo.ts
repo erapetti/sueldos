@@ -18,6 +18,7 @@
 import Decimal from 'decimal.js'
 import { redondearPesos } from '@/lib/format/money'
 import {
+  aISO,
   formatearDiaMes,
   formatearPeriodo,
   mes,
@@ -129,6 +130,24 @@ export function remuneracionDelMes(
       opciones.incluyeHorasSinBps ? sinBps : 0,
     ),
   }
+}
+
+/**
+ * §7.7 — los días (`AAAA-MM-DD`, ordenados y sin repetir) de las faltas que le quitan la
+ * asistencia perfecta al mes: solo las `CON_AVISO` y `SIN_AVISO`. Enfermedad, maternidad,
+ * recupera otro día y licencia no la quitan.
+ *
+ * Acepta las faltas del cálculo (`fecha` Date) y las del snapshot de una mensual (`fecha`
+ * texto ISO): es lo que deja comparar las de hoy con las que quedaron en la foto, que es lo
+ * que lee el aguinaldo.
+ */
+export function diasSinAsistencia(
+  faltas: readonly { fecha?: Date | string | null; causal?: string | null }[],
+): string[] {
+  const dias = faltas
+    .filter((f) => f.fecha && (f.causal === 'CON_AVISO' || f.causal === 'SIN_AVISO'))
+    .map((f) => (typeof f.fecha === 'string' ? f.fecha.slice(0, 10) : aISO(f.fecha as Date)))
+  return [...new Set(dias)].sort()
 }
 
 /** Un mes del semestre, con todo lo que el aguinaldo necesita saber de él. */

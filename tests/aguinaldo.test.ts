@@ -11,6 +11,7 @@ import Decimal from 'decimal.js'
 import { calcularLiquidacionMensual } from '@/lib/calculo/liquidacion'
 import {
   calcularAguinaldo,
+  diasSinAsistencia,
   mesesDelSemestre,
   remuneracionDelMes,
   semestreDelAguinaldo,
@@ -267,5 +268,28 @@ describe('52. lo ya liquidado', () => {
     expect(r.totalRecalculadoFormal.toNumber()).toBe(40625)
     expect(r.totalAPagarFormal.toNumber()).toBe(10625)
     expect(r.totalYaLiquidado).toEqual(new Decimal(30000))
+  })
+})
+
+describe('§7.7 diasSinAsistencia: las faltas de hoy contra las de la foto', () => {
+  it('solo cuentan con aviso y sin aviso, y da lo mismo Date que texto ISO', () => {
+    const hoy = [
+      { fecha: f('2026-07-14'), causal: 'CON_AVISO' },
+      { fecha: f('2026-07-02'), causal: 'ENFERMEDAD' },
+      { fecha: f('2026-07-20'), causal: 'SIN_AVISO' },
+    ]
+    const foto = [
+      { fecha: '2026-07-20T00:00:00.000Z', causal: 'SIN_AVISO' },
+      { fecha: '2026-07-14T00:00:00.000Z', causal: 'CON_AVISO' },
+    ]
+    expect(diasSinAsistencia(hoy)).toEqual(['2026-07-14', '2026-07-20'])
+    expect(diasSinAsistencia(foto)).toEqual(diasSinAsistencia(hoy))
+  })
+
+  it('pasar una falta de enfermedad a con aviso cambia la asistencia', () => {
+    const foto = [{ fecha: '2026-07-14T00:00:00.000Z', causal: 'ENFERMEDAD' }]
+    const hoy = [{ fecha: f('2026-07-14'), causal: 'CON_AVISO' }]
+    expect(diasSinAsistencia(foto)).toEqual([])
+    expect(diasSinAsistencia(hoy)).toEqual(['2026-07-14'])
   })
 })

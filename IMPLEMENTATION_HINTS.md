@@ -1941,3 +1941,31 @@ día 1). Así recalcular un período viejo usa el valor que regía entonces y no
   por tramo; la licencia que cruza un cambio de aporte genera vacacional solo por los tramos que
   lo permiten. Las horas extras sin BPS se incluyen según el switch vigente cuando se hicieron.
 - **Casos 93 y 94:** el complemento sin aportes requiere su switch.
+
+### 1.23 Pagos adicionales negativos y complementaria de $ 0 por presentismo (11/12/2026)
+
+**El pago adicional admite montos negativos.** Sirve para ajustar diferencias chicas —redondeo,
+tipo de cambio— a favor de la empresa. El monto puede ser positivo o negativo, nunca cero
+(`importeConSignoNoNulo`; acepta también el menos tipográfico «−»). Migración
+`20261211000000_pagos_adicionales_negativos`: el CHECK `ck_pagos_adicionales_monto` pasa de
+`monto > 0` a `monto <> 0`. En la liquidación el negativo va como resta, con el importe en positivo
+y signo −1, igual que los descuentos: sale en rojo con el menos. No hay tope: el total del mes
+puede bajar lo que haga falta. Como todo pago adicional se redondea a pesos (§6.7), un ajuste de
+menos de 50 centésimos queda en cero.
+
+**Complementaria de $ 0 cuando cambian las faltas que cuentan para el presentismo.** El aguinaldo
+lee la asistencia perfecta del snapshot de la última mensual confirmada (ver §1.21). Si después se
+cambia la causal de una falta que no descuenta —de enfermedad a con aviso, por ejemplo—, el importe
+del mes no se mueve, no había diferencia y no se podía generar complementaria, así que la foto
+seguía diciendo enfermedad y el mes seguía sumando para la prima. Ahora la pantalla del mes
+compara los días con faltas `CON_AVISO`/`SIN_AVISO` de hoy contra los de esa foto
+(`asistenciaCambioDesdeLaLiquidada`, con `diasSinAsistencia`, que es la misma regla que usa el
+aguinaldo) y, si difieren, avisa y habilita «Generar complementaria» aunque la diferencia sea cero.
+La complementaria sale de $ 0, sin asientos, y queda pagada sola (`estadoDePago` sin libros que
+cobrar). Por decisión del usuario, en vez de leer las faltas de la tabla en el aguinaldo: la
+remuneración y la asistencia de un mes siguen saliendo de la misma foto.
+
+**Textos del SPECS que quedan desactualizados** (no se editó el SPECS):
+
+- **§4.7 / §7.3:** el monto del pago adicional puede ser negativo.
+- **§7.6.1:** hay complementaria también sin diferencia, cuando cambió la asistencia del mes.

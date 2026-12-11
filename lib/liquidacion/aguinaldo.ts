@@ -15,6 +15,7 @@ import { aDecimal, aDecimalOpcional } from '@/lib/db/mapeo'
 import { resolverConceptosBps } from '@/lib/calculo/bps'
 import {
   calcularAguinaldo,
+  diasSinAsistencia,
   mesesDelSemestre,
   remuneracionDelMes,
   semestreDelAguinaldo,
@@ -118,9 +119,9 @@ export async function armarMesesDelAguinaldo(entrada: {
       periodo,
       ...remuneracionDelMes(lineas, { aportaba, generaInformal, incluyeHorasSinBps }),
       // §7.7 — solo las faltas con y sin aviso le quitan la asistencia perfecta al mes.
-      faltasQueQuitanAsistencia: (snapshot.entrada?.faltas ?? [])
-        .filter((f) => f.fecha && (f.causal === 'CON_AVISO' || f.causal === 'SIN_AVISO'))
-        .map((f) => parseFechaISO(f.fecha!.slice(0, 10))),
+      faltasQueQuitanAsistencia: diasSinAsistencia(snapshot.entrada?.faltas ?? []).map((d) =>
+        parseFechaISO(d),
+      ),
     }
   })
   return { meses, mesesConAguinaldoInformal }
@@ -209,4 +210,31 @@ export async function calcularAguinaldoDelPeriodo(
 ): Promise<AguinaldoCalculado> {
   const contexto = await armarContextoAguinaldo(empleadoId, periodo)
   return { contexto, resultado: calcularAguinaldo(contexto.entrada) }
+}
+
+/**
+ * §7.7 — si las faltas que quitan la asistencia perfecta del mes ya no son las que quedaron en
+ * la foto de su última mensual confirmada, que es de donde las lee el aguinaldo.
+ *
+ * Pasa cuando se cambia la causal de una falta que no descuenta —de enfermedad a con aviso,
+ * por ejemplo—: el importe del mes no se mueve, así que no hay diferencia que liquidar, pero el
+ * presentismo sí. Con esto la pantalla ofrece una complementaria de $ 0 que deja la foto nueva.
+ * Sin mensual confirmada no hay foto que comparar.
+ */
+export async function asistenciaCambioDesdeLaLiquidada(
+  empleadoId: string,
+  periodo: Date,
+  faltasDeHoy: readonly { fecha: Date; causal: string }[],
+): Promise<boolean> {
+  const ultima = await prisma.liquidacion.findFirst({
+    where: { empleadoId, periodo, tipo: 'MENSUAL', estado: 'CONFIRMADA' },
+    orderBy: { secuencia: 'desc' },
+    select: { snapshot: true },
+  })
+  // Un snapshot sin faltas guardadas no dice nada de la asistencia: no hay qué comparar.
+  const faltasDeLaFoto = ((ultima?.snapshot ?? {}) as SnapshotMensual).entrada?.faltas
+  if (!faltasDeLaFoto) return false
+  const antes = diasSinAsistencia(faltasDeLaFoto)
+  const ahora = diasSinAsistencia(faltasDeHoy)
+  return antes.join() !== ahora.join()
 }
