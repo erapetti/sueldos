@@ -36,6 +36,19 @@ export const importe = z
 export const importePositivo = importe.refine((v) => Number(v) > 0, 'Tiene que ser mayor que cero')
 
 /**
+ * Importe con signo y distinto de cero: el del pago adicional, que con un monto negativo
+ * ajusta una diferencia chica —de redondeo, de tipo de cambio— a favor de la empresa. Es la
+ * misma regla que el CHECK `ck_pagos_adicionales_monto`.
+ */
+export const importeConSignoNoNulo = z
+  .string()
+  .trim()
+  .regex(/^[-−]?\d{1,12}([.,]\d{1,2})?$/, 'Importe inválido')
+  // El menos tipográfico (−) es el que muestran los importes negativos: si se copia, vale igual.
+  .transform((v) => v.replace('−', '-').replace(',', '.'))
+  .refine((v) => Number(v) !== 0, 'No puede ser cero')
+
+/**
  * §4.3 con la divergencia de la empleada sin régimen: salario y horas semanales van **los dos
  * en cero o los dos en positivo**. El cero es la empleada que no tiene jornada —todo lo suyo
  * son horas extras sin aportes y pagos adicionales—, y ahí el valor hora calculado no existe;
@@ -307,7 +320,7 @@ export const pagoAdicional = z.object({
   empleadoId: idUuid,
   id: idUuid.optional(),
   fecha: fechaNoFutura,
-  monto: importePositivo,
+  monto: importeConSignoNoNulo,
   concepto: z.string().trim().max(255).optional().or(z.literal('')),
 })
 

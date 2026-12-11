@@ -584,15 +584,18 @@ export function calcularLiquidacionMensual(entrada: EntradaLiquidacion): Resulta
   // ── Paso 10: pagos adicionales, sin descuentos de ningún tipo (§4.7) ─────────────────
   //
   // Al final de su tabla, por decisión del usuario: es lo último que se agrega al pago.
+  // Uno negativo es un ajuste a favor de la empresa (redondeo, tipo de cambio): va como una
+  // resta, con el importe en positivo y signo -1, igual que los descuentos.
   for (const pago of entrada.pagosAdicionales) {
+    const monto = redondearPesos(pago.monto)
     lineas.push({
       tabla: tablaBase,
       codigo: CODIGOS.PAGO_ADICIONAL,
       descripcion: pago.concepto ? `Pago adicional: ${pago.concepto}` : 'Pago adicional',
       cantidad: null,
       valorUnitario: null,
-      importe: redondearPesos(pago.monto),
-      signo: 1,
+      importe: monto.abs(),
+      signo: monto.isNegative() ? -1 : 1,
     })
   }
 

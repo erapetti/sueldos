@@ -88,6 +88,7 @@ function Cuerpo({ onCerrar, empleadoId, alias, vinculo }: DialogoNovedadProps) {
           onChange={setMonto}
           error={campos.monto}
           disabled={enviando}
+          ayuda="En negativo (−150) descuenta un ajuste: redondeo, tipo de cambio…"
         />
 
         <CampoTexto
