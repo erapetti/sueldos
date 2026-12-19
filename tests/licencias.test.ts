@@ -509,6 +509,7 @@ describe('25. salario vacacional (§7.11)', () => {
         { recargoPct: 150, horasDiarias: D(104).dividedBy(312) },
       ],
       sinBps: [],
+      sinBpsIncluido: false,
     }
     const grupos = agruparDias(unTramo('2026-04-06', '2026-04-11'), valores(300)) // 6 días
     const r = calcularSalarioVacacional({
@@ -527,6 +528,7 @@ describe('25. salario vacacional (§7.11)', () => {
       diasTrabajados: 300,
       conBps: [{ recargoPct: 0, horasDiarias: D(1) }],
       sinBps: [],
+      sinBpsIncluido: false,
     }
     const dias = repartirDiasEnTramos(diasHabilesDeLicencia(f('2025-12-29'), f('2026-01-03'), []), [
       { anioOrigen: 2025, dias: D(6), adelantado: false },
@@ -554,6 +556,7 @@ describe('25. salario vacacional (§7.11)', () => {
       diasTrabajados: 300,
       conBps: [],
       sinBps: [{ recargoPct: 100, horasDiarias: D(1) }],
+      sinBpsIncluido: true,
     }
     const grupos = agruparDias(
       unTramo('2026-04-06', '2026-04-10'),
@@ -618,6 +621,7 @@ describe('25. salario vacacional (§7.11)', () => {
       diasTrabajados: 300,
       conBps: [],
       sinBps: [{ recargoPct: 100, horasDiarias: D(1) }],
+      sinBpsIncluido: true,
     }
     // Los conceptos BPS del mes no se aplican: no aporta.
     const grupos = agruparDias(
@@ -650,7 +654,7 @@ describe('25. salario vacacional (§7.11)', () => {
     const r = calcularSalarioVacacional({
       grupos,
       promedios: new Map([
-        [2025, { anio: 2025, diasTrabajados: 300, conBps: [], sinBps: [{ recargoPct: 0, horasDiarias: D(1) }] }],
+        [2025, { anio: 2025, diasTrabajados: 300, conBps: [], sinBps: [{ recargoPct: 0, horasDiarias: D(1) }], sinBpsIncluido: true }],
       ]),
     })
     const lineas = lineasDeSalarioVacacional(r)
@@ -913,6 +917,7 @@ describe('horas extras de licencia en el sueldo (§6.2 pasos 3.2 y 1.1)', () => 
     diasTrabajados: 300,
     conBps: [{ recargoPct: 100, horasDiarias: D(0.5) }],
     sinBps: [{ recargoPct: 0, horasDiarias: D(1) }],
+    sinBpsIncluido: true,
   }
 
   it('un renglón por año de origen, jornal × días del año en el mes', () => {
@@ -947,12 +952,13 @@ describe('liquidación mensual con días de licencia (§6.2 pasos 3.2 y 1.1)', (
     { anioOrigen: 2025, dias: D(3), adelantado: false },
   ])
   const promedios: PromedioAnual[] = [
-    { anio: 2024, diasTrabajados: 300, conBps: [{ recargoPct: 0, horasDiarias: D(1) }], sinBps: [] },
+    { anio: 2024, diasTrabajados: 300, conBps: [{ recargoPct: 0, horasDiarias: D(1) }], sinBps: [], sinBpsIncluido: false },
     {
       anio: 2025,
       diasTrabajados: 300,
       conBps: [{ recargoPct: 100, horasDiarias: D(0.5) }],
       sinBps: [{ recargoPct: 0, horasDiarias: D(1) }],
+      sinBpsIncluido: true,
     },
   ]
 
