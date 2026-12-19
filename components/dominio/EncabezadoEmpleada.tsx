@@ -36,7 +36,7 @@ export function itemsDeMenu(empleadoId: string, periodo?: string): ItemMenu[] {
   const mes = periodo ? `?periodo=${periodo}` : ''
   return [
     { clave: 'datos', etiqueta: 'Datos', href: `${base}?seccion=datos` },
-    { clave: 'horas-extras', etiqueta: 'Horas extras', href: `${base}/horas-extras${mes}` },
+    { clave: 'horas-extras', etiqueta: 'Horas trabajadas', href: `${base}/horas-extras${mes}` },
     { clave: 'faltas', etiqueta: 'Inasistencias', href: `${base}/faltas${mes}` },
     { clave: 'liquidaciones', etiqueta: 'Liquidaciones', href: `${base}/liquidacion${mes}` },
     { clave: 'cuenta', etiqueta: 'Cuenta corriente', href: `${base}?seccion=cuenta` },

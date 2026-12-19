@@ -175,7 +175,7 @@ export function PlanillaHorasExtras(props: {
       puedeAvanzar={props.puedeAvanzar}
       ruta={`/empleados/${props.empleadoId}/horas-extras`}
       claveMenu="horas-extras"
-      titulo="Horas extras"
+      titulo="Horas trabajadas"
       dias={props.dias}
       guardados={props.guardados}
       estadoLiquidacion={props.estadoLiquidacion}
