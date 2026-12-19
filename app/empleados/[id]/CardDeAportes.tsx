@@ -162,12 +162,12 @@ export function CardDeAportes({
               }
             />
             <FilaDeValor
-              titulo="Aguinaldo"
+              titulo="Aguinaldo sin aportes"
               ayuda="Con aportes se paga siempre. Sin aportes, solo si está encendido (tabla informal)."
-              valor={<Interruptor valor={actual.aportaBps || actual.sinAportesGeneraAguinaldo} etiqueta="Aguinaldo" />}
+              valor={<Interruptor valor={actual.aportaBps || actual.sinAportesGeneraAguinaldo} etiqueta="Aguinaldo sin aportes" />}
             />
             <FilaDeValor
-              titulo="Horas extras sin aportes se consideran para el aguinaldo"
+              titulo="Horas extras sin aportes se consideran para el Aguinaldo sin aportes"
               ayuda="Suma las horas extras sin BPS de cada mes del semestre al aguinaldo, en la tabla informal. Solo si el aguinaldo está encendido."
               valor={
                 <Interruptor
@@ -175,17 +175,17 @@ export function CardDeAportes({
                     (actual.aportaBps || actual.sinAportesGeneraAguinaldo) &&
                     actual.aguinaldoIncluyeHorasExtrasSinBps
                   }
-                  etiqueta="Horas extras sin aportes se consideran para el aguinaldo"
+                  etiqueta="Horas extras sin aportes se consideran para el Aguinaldo sin aportes"
                 />
               }
             />
             <FilaDeValor
-              titulo="Salario vacacional"
+              titulo="Salario vacacional sin aportes"
               ayuda="Con aportes se paga siempre. Sin aportes, solo si está encendido (tabla informal)."
-              valor={<Interruptor valor={actual.aportaBps || actual.sinAportesGeneraVacacional} etiqueta="Salario vacacional" />}
+              valor={<Interruptor valor={actual.aportaBps || actual.sinAportesGeneraVacacional} etiqueta="Salario vacacional sin aportes" />}
             />
             <FilaDeValor
-              titulo="Complemento del salario vacacional"
+              titulo="Complemento del salario vacacional sin aportes"
               ayuda="El 15 % del convenio de 2016. Con aportes se paga siempre. Sin aportes, solo si está encendido y se paga el salario vacacional."
               valor={
                 <Interruptor
@@ -193,17 +193,17 @@ export function CardDeAportes({
                     actual.aportaBps ||
                     (actual.sinAportesGeneraVacacional && actual.sinAportesComplementoVacacional)
                   }
-                  etiqueta="Complemento del salario vacacional"
+                  etiqueta="Complemento del salario vacacional sin aportes"
                 />
               }
             />
             <FilaDeValor
-              titulo="Horas extras sin aportes se consideran para la licencia"
+              titulo="Horas extras sin aportes se consideran para el salario de licencia sin aportes"
               ayuda="Suma las horas extras sin BPS al jornal de licencia. La vigencia es la de cuándo se hicieron las horas, no la de la licencia."
               valor={
                 <Interruptor
                   valor={actual.licenciaIncluyeHorasExtrasSinBps}
-                  etiqueta="Horas extras sin aportes se consideran para la licencia"
+                  etiqueta="Horas extras sin aportes se consideran para el salario de licencia sin aportes"
                 />
               }
             />

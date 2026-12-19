@@ -333,7 +333,7 @@ export function FormularioSeries({
           <CajaDeSwitches>
             <SwitchDeRegistro
               id="serie-aguinaldo"
-              etiqueta="Aguinaldo"
+              etiqueta="Aguinaldo sin aportes"
               ayuda="Con aportes se paga siempre. Sin aportes, el sueldo de los meses sin aporte genera aguinaldo en la tabla informal, sin descuentos ni prima por presentismo."
               checked={aguinaldoEfectivo}
               onChange={setAguinaldoSinAportes}
@@ -341,7 +341,7 @@ export function FormularioSeries({
             />
             <SwitchDeRegistro
               id="serie-horas-aguinaldo"
-              etiqueta="Horas extras sin aportes se consideran para el aguinaldo"
+              etiqueta="Horas extras sin aportes se consideran para el Aguinaldo sin aportes"
               ayuda="Suma las horas extras sin BPS de cada mes del semestre al aguinaldo, en la tabla informal. Solo si el aguinaldo está encendido."
               checked={horasAguinaldoEfectivo}
               onChange={setHorasAguinaldo}
@@ -351,7 +351,7 @@ export function FormularioSeries({
           <CajaDeSwitches>
             <SwitchDeRegistro
               id="serie-vacacional"
-              etiqueta="Salario vacacional"
+              etiqueta="Salario vacacional sin aportes"
               ayuda="Con aportes se paga siempre. Sin aportes se paga solo si está encendido, en la tabla informal y sin descuentos."
               checked={vacacionalEfectivo}
               onChange={setVacacionalSinAportes}
@@ -359,7 +359,7 @@ export function FormularioSeries({
             />
             <SwitchDeRegistro
               id="serie-complemento"
-              etiqueta="Complemento del salario vacacional"
+              etiqueta="Complemento del salario vacacional sin aportes"
               ayuda="El 15 % del convenio de 2016. Con aportes se paga siempre. Sin aportes, solo si está encendido y se paga el salario vacacional."
               checked={complementoEfectivo}
               onChange={setComplementoSinAportes}
@@ -369,7 +369,7 @@ export function FormularioSeries({
           <CajaDeSwitches>
             <SwitchDeRegistro
               id="serie-horas-licencia"
-              etiqueta="Horas extras sin aportes se consideran para la licencia"
+              etiqueta="Horas extras sin aportes se consideran para el salario de licencia sin aportes"
               ayuda="Suma al jornal de licencia y al salario vacacional el promedio de las horas extras sin BPS, en la tabla informal. La fecha de vigencia se refiere a cuándo se hicieron las horas extras, no a cuándo se toma la licencia."
               checked={horasSinBps}
               onChange={setHorasSinBps}
