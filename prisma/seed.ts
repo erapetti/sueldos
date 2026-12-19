@@ -1,8 +1,9 @@
 /**
  * Datos iniciales.
  *
- * Crea el administrador de `BOOTSTRAP_ADMIN_EMAIL` si la tabla `usuarios` está vacía (§3.3)
- * y, en desarrollo, un juego de datos de ejemplo con `SEED_DEMO=1`.
+ * Crea el administrador de `BOOTSTRAP_ADMIN_EMAIL` si la tabla `usuarios` está vacía (§3.3).
+ * En desarrollo, además, da de alta el usuario de `DEV_IMPERSONATE_USER` y, con `SEED_DEMO=1`,
+ * carga un juego de datos de ejemplo.
  */
 import 'dotenv/config'
 import { PrismaMariaDb } from '@prisma/adapter-mariadb'
@@ -37,6 +38,35 @@ async function bootstrap() {
   })
   console.log(`Administrador inicial creado: ${admin.email}`)
   return admin
+}
+
+/**
+ * §3.2 punto 4 — en desarrollo, el usuario de `DEV_IMPERSONATE_USER` (`email|nombre|admin`) es
+ * con quien se entra a la aplicación, así que tiene que existir en `usuarios`. Se crea o se
+ * reactiva **aunque la tabla no esté vacía**: los tests destructivos la vacían y dejan sus propios
+ * usuarios, y entonces el bootstrap de `BOOTSTRAP_ADMIN_EMAIL` no corre y nadie puede entrar.
+ *
+ * El tercer campo decide si es administrador; vacío o ausente, lo es, que es el caso de uso
+ * habitual. Nunca en producción, igual que la simulación de identidad (`lib/auth/currentUser.ts`).
+ */
+async function usuarioDeDesarrollo() {
+  if (process.env.NODE_ENV === 'production') return null
+  const crudo = process.env.DEV_IMPERSONATE_USER
+  if (!crudo) return null
+
+  const [emailCrudo, nombreCrudo, adminCrudo] = crudo.split('|')
+  const email = emailCrudo?.trim().toLowerCase()
+  if (!email) return null
+  const nombre = nombreCrudo?.trim() || null
+  const esAdmin = (adminCrudo?.trim().toLowerCase() ?? 'true') !== 'false'
+
+  const usuario = await prisma.usuario.upsert({
+    where: { email },
+    create: { email, nombre, esAdmin, activo: true },
+    update: { esAdmin, activo: true },
+  })
+  console.log(`Usuario de desarrollo listo: ${usuario.email}${usuario.esAdmin ? ' (administrador)' : ''}.`)
+  return usuario
 }
 
 /** Feriados nacionales fijos del Uruguay. Los movibles se cargan desde la pantalla. */
@@ -156,12 +186,14 @@ function horas(valor: number) {
 }
 
 /**
- * Dueño de los datos de ejemplo. Se usa el administrador de `BOOTSTRAP_ADMIN_EMAIL`,
- * y si no existe se crea: unos datos de demostración cuyo dueño no puede entrar a la
- * aplicación no sirven de nada. Si no hay email configurado, cae en el primer
- * administrador que encuentre.
+ * Dueño de los datos de ejemplo. Unos datos de demostración cuyo dueño no puede entrar a la
+ * aplicación no sirven de nada, así que va primero el usuario de desarrollo, que es con quien se
+ * entra. Si no hay, el administrador de `BOOTSTRAP_ADMIN_EMAIL`, y si no existe se crea. Sin
+ * ninguno de los dos, el primer administrador que encuentre.
  */
-async function duenoDemo() {
+async function duenoDemo(deDesarrollo: Awaited<ReturnType<typeof usuarioDeDesarrollo>>) {
+  if (deDesarrollo) return deDesarrollo
+
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase()
   if (email) {
     const existente = await prisma.usuario.findUnique({ where: { email } })
@@ -178,8 +210,8 @@ async function duenoDemo() {
   return admin
 }
 
-async function datosDemo() {
-  const dueno = await duenoDemo()
+async function datosDemo(deDesarrollo: Awaited<ReturnType<typeof usuarioDeDesarrollo>>) {
+  const dueno = await duenoDemo(deDesarrollo)
   const aud = { creadoPor: dueno.id, modificadoPor: dueno.id }
   const hoy = new Date()
   const anio = hoy.getUTCFullYear()
@@ -365,6 +397,7 @@ async function datosDemo() {
 
 async function main() {
   await bootstrap()
+  const deDesarrollo = await usuarioDeDesarrollo()
   const anio = new Date().getUTCFullYear()
   await feriadosFijos(anio)
   await feriadosFijos(anio + 1)
@@ -373,7 +406,7 @@ async function main() {
     if (process.env.NODE_ENV === 'production') {
       throw new Error('SEED_DEMO no se puede usar en producción.')
     }
-    await datosDemo()
+    await datosDemo(deDesarrollo)
   }
 }
 
