@@ -197,6 +197,12 @@ export function PantallaLiquidacion(props: {
   /** §7.7 — el ½ aguinaldo se dibuja con esta misma pantalla; sin `tipo` es la mensual. */
   tipo?: TipoPeriodo
   /**
+   * §7.11 — la liquidación guardada que se muestra es un salario vacacional. `tipo` sigue
+   * siendo el mensual de ese mes, que es donde queda el navegador: el vacacional no tiene
+   * lugar en la secuencia de períodos.
+   */
+  salarioVacacional?: boolean
+  /**
    * §7.7 — solo en el aguinaldo: si algún mes del semestre tenía encendido `sin_aportes_genera_aguinaldo`
    * (un valor de la serie del aporte), para decir si la parte informal está incluida y dónde cambiarlo.
    */
@@ -275,6 +281,9 @@ export function PantallaLiquidacion(props: {
   const periodo = useMemo(() => parsePeriodo(props.periodo), [props.periodo])
   const tipo = props.tipo ?? 'MENSUAL'
   const esAguinaldo = tipo === 'AGUINALDO'
+  const esVacacional = Boolean(props.salarioVacacional) && props.mostrada !== null
+  /** El aguinaldo y el vacacional no se calculan por hora: el encabezado no lleva las horas. */
+  const llevaHoras = !esAguinaldo && !esVacacional
 
   /**
    * §7.6.1 — la pantalla tiene dos modos y `mostrada` los separa.
@@ -580,7 +589,7 @@ export function PantallaLiquidacion(props: {
             chip del navegador.
           */
           <p className="rounded-md border bg-muted px-3 py-2 text-sm">
-            Liquidación #{mostrada.secuencia} de{' '}
+            {esVacacional ? 'Salario vacacional' : 'Liquidación'} #{mostrada.secuencia} de{' '}
             {esAguinaldo ? etiquetaPeriodo({ periodo, tipo }) : formatearPeriodo(periodo)}
             {mostrada.confirmadaEn
               ? `, confirmada el ${formatearFecha(new Date(mostrada.confirmadaEn))}`
@@ -616,14 +625,14 @@ export function PantallaLiquidacion(props: {
             <dt className="text-muted-foreground">Ingreso</dt>
             <dd className="tabular">{formatearFecha(parseFechaISO(props.vinculo.fechaIngreso))}</dd>
 
-            {!esAguinaldo && props.horasSemanales !== null ? (
+            {llevaHoras && props.horasSemanales !== null ? (
               <>
                 <dt className="text-muted-foreground">Horas semanales</dt>
                 <dd className="tabular">{formatearHoras(props.horasSemanales)}</dd>
               </>
             ) : null}
 
-            {!esAguinaldo ? (
+            {llevaHoras ? (
               <>
                 <dt className="text-muted-foreground">Valor hora calculado</dt>
                 <dd className="tabular">{formatearImporteEntero(props.valorHoraCalculado)}</dd>

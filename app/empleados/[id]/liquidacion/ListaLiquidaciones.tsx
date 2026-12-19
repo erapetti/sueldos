@@ -60,8 +60,9 @@ export function ListaLiquidaciones({
    *    estado del componente: sin decirlo, el clic cambiaba el mes y dejaba la Lista puesta.
    *  - `tipo`, para que el aguinaldo abra su pantalla y no el mensual del mismo mes.
    *
-   * El salario vacacional (§7.11) no tiene pantalla de detalle ni lugar en la secuencia de
-   * períodos, así que su fila lleva al mensual de ese mes.
+   * El salario vacacional (§7.11) no tiene lugar en la secuencia de períodos ni un cálculo
+   * del período que mostrar, así que su fila lleva **siempre** el id, sea o no la última del
+   * mes: abre esa liquidación tal como quedó guardada. Sin el id caía en el mensual del mes.
    */
   const ultimas = new Set(
     liquidaciones
@@ -71,6 +72,7 @@ export function ListaLiquidaciones({
   const detalleDe = (l: FilaLiquidacion) => {
     const partes = [`periodo=${l.periodoISO.slice(0, 7)}`]
     if (l.tipo === 'AGUINALDO') partes.push('tipo=aguinaldo')
+    if (l.tipo === 'SALARIO_VACACIONAL') partes.push('tipo=vacacional', `liquidacion=${l.id}`)
     if (l.tipo === 'MENSUAL' && !ultimas.has(l.id)) partes.push(`liquidacion=${l.id}`)
     partes.push('vista=detalle')
     return `/empleados/${empleadoId}/liquidacion?${partes.join('&')}`

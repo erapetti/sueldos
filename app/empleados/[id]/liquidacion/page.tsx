@@ -159,20 +159,37 @@ export default async function PaginaLiquidacion({
     donde se ve qué liquidaciones hay.
   */
   if (liquidacionTexto !== undefined) {
-    const guardada = await liquidacionGuardada(id, periodo, actual.tipo, liquidacionTexto)
+    /*
+      §7.11 — el salario vacacional no es un período de la secuencia, así que solo se abre así,
+      por su id. El navegador queda en el mensual de ese mes —las flechas recorren la secuencia
+      desde ahí—, pero la fila que se busca y se dibuja es la del vacacional.
+    */
+    const vacacional = tipoTexto === 'vacacional'
+    const guardada = await liquidacionGuardada(
+      id,
+      periodo,
+      vacacional ? 'SALARIO_VACACIONAL' : actual.tipo,
+      liquidacionTexto,
+    )
 
     if (!guardada) {
       redirect(`/empleados/${id}/liquidacion?${consultaDePeriodo(actual)}&vista=lista`)
     }
 
     // §7.5 — el pie, acotado a esta liquidación: es de la única de la que habla la pantalla.
-    const pagos = await pagosDelPeriodo(id, periodo, actual.tipo, guardada.id)
+    const pagos = await pagosDelPeriodo(
+      id,
+      periodo,
+      vacacional ? 'SALARIO_VACACIONAL' : actual.tipo,
+      guardada.id,
+    )
 
     return (
       <PantallaLiquidacion
         {...comunes}
         {...delNavegador}
         tipo={actual.tipo}
+        salarioVacacional={vacacional}
         aguinaldoInformalIncluido={guardada.sinAportesGeneraAguinaldo ?? undefined}
         estado={guardada.estado}
         mostrada={{

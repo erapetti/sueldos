@@ -10,7 +10,7 @@ import 'server-only'
 import { prisma } from '@/lib/db/prisma'
 import { aDecimal } from '@/lib/db/mapeo'
 import { aISO } from '@/lib/format/dates'
-import type { TipoPeriodo } from '@/lib/calculo/periodos'
+import type { TipoLiquidacion } from '@/lib/db/generated/client'
 
 export type PagoDeLiquidacion = {
   id: string
@@ -37,7 +37,7 @@ export type PagoDeLiquidacion = {
 export async function pagosDelPeriodo(
   empleadoId: string,
   periodo: Date,
-  tipo: TipoPeriodo,
+  tipo: TipoLiquidacion,
   liquidacionId?: string,
 ): Promise<PagoDeLiquidacion[]> {
   const pagos = await prisma.cuentaCorriente.findMany({

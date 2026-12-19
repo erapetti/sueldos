@@ -13,7 +13,7 @@ import { prisma } from '@/lib/db/prisma'
 import { aDecimal } from '@/lib/db/mapeo'
 import { INCLUIR_PAGOS, pagoDeLiquidacion } from './pago'
 import { estadoVisible, type EstadoVisible } from './estadoVisible'
-import type { TipoPeriodo } from '@/lib/calculo/periodos'
+import type { TipoLiquidacion } from '@/lib/db/generated/client'
 
 /** Una línea del desglose, en el formato que dibuja la pantalla. */
 export type LineaGuardada = {
@@ -75,7 +75,7 @@ type Snapshot = {
 export async function liquidacionGuardada(
   empleadoId: string,
   periodo: Date,
-  tipo: TipoPeriodo,
+  tipo: TipoLiquidacion,
   liquidacionId: string,
 ): Promise<LiquidacionGuardada | null> {
   const [fila, delPeriodo] = await Promise.all([
@@ -128,8 +128,13 @@ export async function liquidacionGuardada(
   return {
     id: fila.id,
     secuencia: fila.secuencia,
-    // Las previas son las vigentes con secuencia menor; una anulada no liquidó nada.
-    previas: delPeriodo.filter((l) => l.secuencia < fila.secuencia).length,
+    // Las previas son las vigentes con secuencia menor; una anulada no liquidó nada. En el
+    // salario vacacional la secuencia es solo un correlativo: cada licencia tiene el suyo y
+    // ninguno es complementario del anterior (§7.11), así que no tiene previas.
+    previas:
+      fila.tipo === 'SALARIO_VACACIONAL'
+        ? 0
+        : delPeriodo.filter((l) => l.secuencia < fila.secuencia).length,
     estado: estadoVisible({ estado: fila.estado, pago: pago.estado }),
     confirmadaEn: fila.confirmadaEn ? fila.confirmadaEn.toISOString() : null,
     anulable: !anulada && !hayPosterior && pago.estado === 'SIN_PAGAR',
