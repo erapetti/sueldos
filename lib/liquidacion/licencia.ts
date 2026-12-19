@@ -16,6 +16,7 @@ import { valorHoraCalculado } from '@/lib/calculo/liquidacion'
 import { vigenteEn } from '@/lib/calculo/series'
 import {
   generaVacacional,
+  llevaComplementoSinBps,
   llevaComplementoVacacional,
   type SwitchesDeAporte,
 } from '@/lib/calculo/switchesDeAporte'
@@ -163,6 +164,7 @@ export function valoresPorDia(series: Series): (f: Date) => ValoresDelMes {
       aportaBps: aporte.aportaBps,
       generaVacacional: generaVacacional(aporte),
       llevaComplemento: llevaComplementoVacacional(aporte),
+      llevaComplementoSinBps: llevaComplementoSinBps(aporte),
     }
   }
 }

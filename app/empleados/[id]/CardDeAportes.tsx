@@ -186,12 +186,12 @@ export function CardDeAportes({
             />
             <FilaDeValor
               titulo="Complemento del salario vacacional sin aportes"
-              ayuda="El 15 % del convenio de 2016. Con aportes se paga siempre. Sin aportes, solo si está encendido y se paga el salario vacacional."
+              ayuda="El 15 % del convenio de 2016 sobre lo que se paga sin aportes, en la tabla informal. Sobre lo que se paga con aportes va siempre."
               valor={
                 <Interruptor
                   valor={
-                    actual.aportaBps ||
-                    (actual.sinAportesGeneraVacacional && actual.sinAportesComplementoVacacional)
+                    (actual.aportaBps || actual.sinAportesGeneraVacacional) &&
+                    actual.sinAportesComplementoVacacional
                   }
                   etiqueta="Complemento del salario vacacional sin aportes"
                 />

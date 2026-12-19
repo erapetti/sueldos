@@ -1443,7 +1443,7 @@ describe('switches del pago sin aportes en la serie del aporte (§4.4.1, §7.7, 
   const registros = (empleadoId: string) =>
     prisma.empleadoAporteBps.findMany({ where: { empleadoId }, orderBy: { fechaVigencia: 'asc' } })
 
-  it('con aporte, vacacional, complemento y aguinaldo se guardan encendidos; las horas extras quedan como se pidieron', async () => {
+  it('con aporte, vacacional y aguinaldo se guardan encendidos, el complemento sin pedirlo también; las horas extras quedan como se pidieron', async () => {
     const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id, aportaBps: false })
     expect(
       (
@@ -1462,6 +1462,27 @@ describe('switches del pago sin aportes en la serie del aporte (§4.4.1, §7.7, 
       sinAportesComplementoVacacional: true,
       sinAportesGeneraAguinaldo: true,
       licenciaIncluyeHorasExtrasSinBps: true,
+    })
+  })
+
+  it('con aporte el complemento se guarda como se pidió: decide el 15 % de las horas sin BPS', async () => {
+    const empleado = await crearEmpleadoDePrueba({ duenoId: dueno.id })
+    expect(
+      (
+        await registrarAporteBps({
+          empleadoId: empleado.id,
+          fechaVigencia: '2026-06-01',
+          aportaBps: true,
+          sinAportesComplementoVacacional: false,
+        })
+      ).ok,
+    ).toBe(true)
+    const [, nuevo] = await registros(empleado.id)
+    expect(nuevo).toMatchObject({
+      aportaBps: true,
+      sinAportesGeneraVacacional: true,
+      sinAportesComplementoVacacional: false,
+      sinAportesGeneraAguinaldo: true,
     })
   })
 

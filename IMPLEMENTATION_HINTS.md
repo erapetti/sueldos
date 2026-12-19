@@ -1969,3 +1969,30 @@ remuneración y la asistencia de un mes siguen saliendo de la misma foto.
 
 - **§4.7 / §7.3:** el monto del pago adicional puede ser negativo.
 - **§7.6.1:** hay complementaria también sin diferencia, cuando cambió la asistencia del mes.
+
+### 1.25 Los switches «sin aportes» deciden solo la parte informal (19/12/2026)
+
+**Etiquetas.** En «Datos › Salario» los switches se llaman «Aguinaldo sin aportes», «Horas extras
+sin aportes se consideran para el Aguinaldo sin aportes», «Salario vacacional sin aportes»,
+«Complemento del salario vacacional sin aportes» y «Horas extras sin aportes se consideran para el
+salario de licencia sin aportes». Con aporte, lo formal se paga siempre y ningún switch lo toca.
+
+**El complemento ya no se fuerza con aporte.** Antes, con aporte, el registro lo guardaba
+encendido y el 15 % sobre el salario vacacional de las horas extras sin BPS —que es informal—
+se pagaba siempre, sin switch que lo apagara. Ahora:
+
+- `llevaComplementoVacacional` sigue decidiendo el 15 % de los renglones del tramo: con aporte
+  siempre (formal), sin aporte vacacional **y** complemento (informal).
+- `llevaComplementoSinBps` decide el 15 % del vacacional por horas sin BPS: vacacional **y**
+  complemento. Con aporte es el switch solo. Viaja en `ValoresDelMes` y en la clave de
+  `agruparDias`, así que un cambio del switch corta la licencia en tramos, como los demás.
+- `switchesParaGuardar` guarda el complemento como se pidió; sin pedirlo (el alta), arranca
+  encendido con aporte. El esquema zod no le pone `default`, para que un pedido sin el campo no
+  lo apague. Los registros existentes con aporte lo tienen en `true`: **no cambia nada** hasta
+  que alguien lo apague.
+- La pantalla lo habilita con aporte; sigue deshabilitado mientras el vacacional esté apagado.
+
+**Textos del SPECS que quedan desactualizados:**
+
+- **§7.11 y punto 39:** con aporte, el complementario de las horas sin BPS depende del switch del
+  complemento.

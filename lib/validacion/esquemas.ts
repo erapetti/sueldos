@@ -230,12 +230,16 @@ export const nuevoAporteBps = z.object({
     .optional(),
   /**
    * §7.7, §7.11 — los switches del pago sin aportes, en el mismo registro. Con aporte la acción
-   * guarda vacacional, complemento y aguinaldo encendidos. No se valida que el complemento dependa
-   * del vacacional: el cálculo hace el AND.
+   * guarda vacacional y aguinaldo encendidos. No se valida que el complemento dependa del
+   * vacacional: el cálculo hace el AND.
+   *
+   * El complemento no lleva `default`: sin pedirlo, `switchesParaGuardar` lo deja encendido con
+   * aporte y apagado sin aporte. Un `false` por defecto apagaría sin querer el 15 % de las horas
+   * sin BPS de quien aporta.
    */
   licenciaIncluyeHorasExtrasSinBps: z.boolean().default(false),
   sinAportesGeneraVacacional: z.boolean().default(false),
-  sinAportesComplementoVacacional: z.boolean().default(false),
+  sinAportesComplementoVacacional: z.boolean().optional(),
   sinAportesGeneraAguinaldo: z.boolean().default(false),
   aguinaldoIncluyeHorasExtrasSinBps: z.boolean().default(false),
   reemplazar: z.boolean().default(false),

@@ -20,6 +20,11 @@ import {
 import { redondearTramos, repartirConsumos, repartirDiasEnTramos } from '@/lib/calculo/licenciaTramos'
 import { lineasDeSalarioVacacional } from '@/lib/calculo/licenciaLineas'
 import {
+  llevaComplementoSinBps,
+  llevaComplementoVacacional,
+  switchesParaGuardar,
+} from '@/lib/calculo/switchesDeAporte'
+import {
   agruparDias,
   calcularSalarioVacacional,
   diasTrabajadosEnRango,
@@ -437,8 +442,13 @@ describe('tramos por año de origen (§4.15.5)', () => {
 // ── Valorización (§7.11) ──────────────────────────────────────────────────────
 
 /** La configuración de pago del mes (§7.11): por defecto aporta, así que genera vacacional y complemento. */
-type ConfigDePago = { aportaBps: boolean; generaVacacional: boolean; llevaComplemento: boolean }
-const APORTA: ConfigDePago = { aportaBps: true, generaVacacional: true, llevaComplemento: true }
+type ConfigDePago = {
+  aportaBps: boolean
+  generaVacacional: boolean
+  llevaComplemento: boolean
+  llevaComplementoSinBps: boolean
+}
+const APORTA: ConfigDePago = { aportaBps: true, generaVacacional: true, llevaComplemento: true, llevaComplementoSinBps: true }
 
 const valores = (
   valorHora: number,
@@ -630,6 +640,7 @@ describe('25. salario vacacional (§7.11)', () => {
         aportaBps: false,
         generaVacacional: true,
         llevaComplemento: true,
+        llevaComplementoSinBps: true,
       }),
     ) // 5 días
     const r = calcularSalarioVacacional({
@@ -668,6 +679,42 @@ describe('25. salario vacacional (§7.11)', () => {
       'SV_COMPLEMENTARIO',
       'TOTAL',
     ])
+  })
+
+  it('con aportes y el complemento apagado, el 15 % va solo en la formal: las horas sin BPS no lo llevan', () => {
+    const sinComplementoInformal: ConfigDePago = { ...APORTA, llevaComplementoSinBps: false }
+    const grupos = agruparDias(
+      unTramo('2026-04-06', '2026-04-10'),
+      valores(300, 250, 60000, [], sinComplementoInformal),
+    )
+    const r = calcularSalarioVacacional({
+      grupos,
+      promedios: new Map([
+        [2025, { anio: 2025, diasTrabajados: 300, conBps: [], sinBps: [{ recargoPct: 0, horasDiarias: D(1) }], sinBpsIncluido: true }],
+      ]),
+    })
+    // Formal: 2000 × 5 = 10000 + 15 %. Informal: 250 × 1 × 5 = 1250, sin 15 %.
+    expect(r.complementarios.map((c) => [c.tabla, c.importe.toString()])).toEqual([['FORMAL', '1500']])
+    expect(r.totalFormal.toString()).toBe('11500')
+    expect(r.totalInformal.toString()).toBe('1250')
+    const lineas = lineasDeSalarioVacacional(r)
+    expect(lineas.filter((l) => l.tabla === 'INFORMAL').map((l) => l.codigo)).toEqual(['SV_SIN_BPS', 'TOTAL'])
+  })
+
+  it('el switch del complemento con aportes: solo decide el 15 % de las horas sin BPS', () => {
+    const conAporte = { aportaBps: true, ...switchesParaGuardar(true, { sinAportesComplementoVacacional: false }) }
+    expect(llevaComplementoVacacional(conAporte)).toBe(true)
+    expect(llevaComplementoSinBps(conAporte)).toBe(false)
+    // Sin pedirlo, con aporte arranca encendido; sin aporte, apagado.
+    expect(switchesParaGuardar(true, {}).sinAportesComplementoVacacional).toBe(true)
+    expect(switchesParaGuardar(false, {}).sinAportesComplementoVacacional).toBe(false)
+    // Sin aporte, los dos coinciden: es todo informal.
+    const sinAporte = {
+      aportaBps: false,
+      ...switchesParaGuardar(false, { sinAportesGeneraVacacional: false, sinAportesComplementoVacacional: true }),
+    }
+    expect(llevaComplementoVacacional(sinAporte)).toBe(false)
+    expect(llevaComplementoSinBps(sinAporte)).toBe(false)
   })
 
   it('sin días trabajados o sin horas extras el jornal de horas extras vale 0', () => {
@@ -746,7 +793,7 @@ describe('39. salario vacacional complementario del 15 % (§7.11)', () => {
   })
 
   it('sin aportes y con el vacacional apagado, el tramo no genera nada', () => {
-    const apagado: ConfigDePago = { aportaBps: false, generaVacacional: false, llevaComplemento: false }
+    const apagado: ConfigDePago = { aportaBps: false, generaVacacional: false, llevaComplemento: false, llevaComplementoSinBps: false }
     const r = calcular(agruparDias(unTramo('2026-04-06', '2026-04-16'), valores(0, null, 30000, [], apagado)))
     expect(r.renglones).toEqual([])
     expect(r.sinVacacional).toHaveLength(1)
@@ -756,7 +803,7 @@ describe('39. salario vacacional complementario del 15 % (§7.11)', () => {
   })
 
   it('sin aportes, con el vacacional encendido y el complemento apagado, no lleva el 15 %', () => {
-    const sinComplemento: ConfigDePago = { aportaBps: false, generaVacacional: true, llevaComplemento: false }
+    const sinComplemento: ConfigDePago = { aportaBps: false, generaVacacional: true, llevaComplemento: false, llevaComplementoSinBps: false }
     const r = calcular(agruparDias(unTramo('2026-04-06', '2026-04-16'), valores(0, null, 30000, [], sinComplemento)))
     expect(r.renglones[0]!.tabla).toBe('INFORMAL')
     expect(r.complementarios).toEqual([])
@@ -765,7 +812,7 @@ describe('39. salario vacacional complementario del 15 % (§7.11)', () => {
   })
 
   it('sin aportes, con vacacional y complemento encendidos, el 15 % va a la tabla informal', () => {
-    const completo: ConfigDePago = { aportaBps: false, generaVacacional: true, llevaComplemento: true }
+    const completo: ConfigDePago = { aportaBps: false, generaVacacional: true, llevaComplemento: true, llevaComplementoSinBps: true }
     const r = calcular(agruparDias(unTramo('2026-04-06', '2026-04-16'), valores(0, null, 30000, [], completo)))
     expect(r.complementarios.map((c) => [c.tabla, c.importe.toString()])).toEqual([['INFORMAL', '1500']])
     expect(r.totalInformal.toString()).toBe('11500')
@@ -780,7 +827,7 @@ describe('39. salario vacacional complementario del 15 % (§7.11)', () => {
     const grupos = agruparDias(dias, (fecha) =>
       valores(0, null, 30000, [], fecha.getUTCMonth() === 3
         ? APORTA
-        : { aportaBps: false, generaVacacional: true, llevaComplemento: false })(),
+        : { aportaBps: false, generaVacacional: true, llevaComplemento: false, llevaComplementoSinBps: false })(),
     )
     expect(grupos.map((g) => [g.aportaBps, g.dias.toString()])).toEqual([
       [true, '1'],

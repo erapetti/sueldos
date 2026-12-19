@@ -132,8 +132,9 @@ export function FormularioSeries({
   const [vacacionalSinAportes, setVacacionalSinAportes] = useState(
     vigenteAlAbrir && !vigenteAlAbrir.aportaBps ? vigenteAlAbrir.sinAportesGeneraVacacional : false,
   )
+  // El complemento no se fuerza con aporte (decide el 15 % de las horas sin BPS): arranca en lo vigente.
   const [complementoSinAportes, setComplementoSinAportes] = useState(
-    vigenteAlAbrir && !vigenteAlAbrir.aportaBps ? vigenteAlAbrir.sinAportesComplementoVacacional : false,
+    vigenteAlAbrir?.sinAportesComplementoVacacional ?? false,
   )
   const [aguinaldoSinAportes, setAguinaldoSinAportes] = useState(
     vigenteAlAbrir && !vigenteAlAbrir.aportaBps ? vigenteAlAbrir.sinAportesGeneraAguinaldo : false,
@@ -164,13 +165,14 @@ export function FormularioSeries({
   const aportaBpsEfectivo = sinRegimen ? false : aportaBps
 
   /*
-    §7.7, §7.11 — con aporte, vacacional, complemento y aguinaldo rigen siempre: se muestran
-    encendidos y fijos. Sin aporte hay que encenderlos a propósito, y el complemento depende del
-    vacacional (es un porcentaje de él): mientras el vacacional esté apagado, el complemento se
-    muestra apagado y deshabilitado. El servidor no valida la dependencia, el cálculo hace el AND.
+    §7.7, §7.11 — con aporte, vacacional y aguinaldo rigen siempre: se muestran encendidos y
+    fijos. Sin aporte hay que encenderlos a propósito. El complemento depende del vacacional (es
+    un porcentaje de él): mientras el vacacional esté apagado, se muestra apagado y deshabilitado.
+    Con aporte queda habilitado, porque decide el 15 % de las horas extras sin BPS, que es
+    informal. El servidor no valida la dependencia, el cálculo hace el AND.
   */
   const vacacionalEfectivo = aportaBpsEfectivo || vacacionalSinAportes
-  const complementoEfectivo = aportaBpsEfectivo || (vacacionalSinAportes && complementoSinAportes)
+  const complementoEfectivo = vacacionalEfectivo && complementoSinAportes
   const aguinaldoEfectivo = aportaBpsEfectivo || aguinaldoSinAportes
   // Las horas extras del aguinaldo dependen del aguinaldo, igual que el complemento del vacacional.
   const horasAguinaldoEfectivo = aguinaldoEfectivo && horasAguinaldo
@@ -360,10 +362,10 @@ export function FormularioSeries({
             <SwitchDeRegistro
               id="serie-complemento"
               etiqueta="Complemento del salario vacacional sin aportes"
-              ayuda="El 15 % del convenio de 2016. Con aportes se paga siempre. Sin aportes, solo si está encendido y se paga el salario vacacional."
+              ayuda="El 15 % del convenio de 2016 sobre lo que se paga sin aportes, en la tabla informal: el salario vacacional sin aportes y el de las horas extras sin aportes. Sobre lo que se paga con aportes va siempre."
               checked={complementoEfectivo}
               onChange={setComplementoSinAportes}
-              disabled={enviando || !vacacionalEfectivo || aportaBpsEfectivo}
+              disabled={enviando || !vacacionalEfectivo}
             />
           </CajaDeSwitches>
           <CajaDeSwitches>

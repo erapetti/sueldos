@@ -404,10 +404,11 @@ export function calcularLiquidacionMensual(entrada: EntradaLiquidacion): Resulta
           conceptosBps: entrada.conceptosBps,
           valorHora: vhc,
           valorHoraNegro: entrada.valorHoraNegro,
-          // Estos tres no intervienen en el pago de las horas extras del mes.
+          // Estos cuatro no intervienen en el pago de las horas extras del mes.
           aportaBps,
           generaVacacional: true,
           llevaComplemento: false,
+          llevaComplementoSinBps: false,
         })),
         promedios: new Map(entrada.horasExtrasDeLicencia.promedios.map((p) => [p.anio, p])),
       })

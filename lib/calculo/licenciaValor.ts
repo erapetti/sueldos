@@ -203,13 +203,18 @@ export type ValoresDelMes = {
   valorHoraNegro: Decimal | null
   /**
    * La configuración de pago del mes (§4.4.1, §7.11), de la serie del aporte. Un cambio de
-   * cualquiera de estos tres corta la licencia en tramos: dentro de un tramo no cambia nada.
+   * cualquiera de estos cuatro corta la licencia en tramos: dentro de un tramo no cambia nada.
    */
   aportaBps: boolean
   /** Con aporte siempre; sin aporte, el switch del vacacional sin aportes. */
   generaVacacional: boolean
   /** Con aporte siempre; sin aporte, el vacacional **y** su complemento encendidos. */
   llevaComplemento: boolean
+  /**
+   * El 15 % del salario vacacional por las horas extras sin BPS, que es informal también cuando
+   * aporta: lo decide el switch del complemento (`llevaComplementoSinBps`).
+   */
+  llevaComplementoSinBps: boolean
 }
 
 /**
@@ -226,6 +231,7 @@ export type GrupoDeDias = {
   aportaBps: boolean
   generaVacacional: boolean
   llevaComplemento: boolean
+  llevaComplementoSinBps: boolean
   /** Siempre un entero: cada día es de un solo año de origen. */
   dias: Decimal
   desde: Date
@@ -253,6 +259,7 @@ export function agruparDias(
       v.aportaBps,
       v.generaVacacional,
       v.llevaComplemento,
+      v.llevaComplementoSinBps,
     ].join('|')
     const previo = grupos.get(clave)
     if (previo) {
@@ -270,6 +277,7 @@ export function agruparDias(
         aportaBps: v.aportaBps,
         generaVacacional: v.generaVacacional,
         llevaComplemento: v.llevaComplemento,
+        llevaComplementoSinBps: v.llevaComplementoSinBps,
         dias: new Decimal(1),
         desde: dia.fecha,
         hasta: dia.fecha,
@@ -484,7 +492,9 @@ export function calcularSalarioVacacional(entrada: {
         horasMensuales: he.horasMensualesSinBps,
         importe: importeSinBps,
       })
-      if (conComplemento) base.INFORMAL = base.INFORMAL.plus(importeSinBps)
+      if (g.llevaComplementoSinBps && llevaComplementario(g.anioOrigen)) {
+        base.INFORMAL = base.INFORMAL.plus(importeSinBps)
+      }
     }
   }
 

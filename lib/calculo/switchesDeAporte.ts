@@ -2,24 +2,35 @@
  * §4.4.1, §7.7, §7.11 — los switches del pago sin aportes viajan en el registro de la serie del
  * aporte a BPS, con su misma vigencia (siempre un día 1).
  *
- * Con aporte, el salario vacacional, su complemento y el aguinaldo rigen siempre: el registro los
- * guarda encendidos y la pantalla los muestra fijos. Sin aporte hay que encenderlos a propósito.
+ * Con aporte, el salario vacacional y el aguinaldo rigen siempre: el registro los guarda
+ * encendidos y la pantalla los muestra fijos. Sin aporte hay que encenderlos a propósito.
  * «Horas extras sin aportes se consideran para la licencia» y «... para el aguinaldo» no dependen
  * del aporte.
+ *
+ * **El complemento no se fuerza.** Con aporte, el 15 % de la parte formal se paga siempre, pero
+ * el switch decide el 15 % del salario vacacional por las horas extras sin BPS, que es informal
+ * (`llevaComplementoSinBps`). Todos los switches «sin aportes» deciden solo la parte informal.
  */
 
 export type SwitchesDeAporte = {
   /** Si la licencia suma al jornal las horas extras sin BPS. La vigencia es la de **las horas**. */
   licenciaIncluyeHorasExtrasSinBps: boolean
   sinAportesGeneraVacacional: boolean
-  /** Solo tiene efecto junto con `sinAportesGeneraVacacional` (ver `llevaComplementoVacacional`). */
+  /**
+   * El 15 % de la parte informal del salario vacacional. Solo tiene efecto junto con
+   * `sinAportesGeneraVacacional` (ver `llevaComplementoVacacional` y `llevaComplementoSinBps`).
+   */
   sinAportesComplementoVacacional: boolean
   sinAportesGeneraAguinaldo: boolean
   /** Si el aguinaldo suma las horas extras sin BPS del mes. Independiente del aporte. */
   aguinaldoIncluyeHorasExtrasSinBps: boolean
 }
 
-/** Lo que guarda el registro: con aporte, vacacional, complemento y aguinaldo van encendidos. */
+/**
+ * Lo que guarda el registro: con aporte, vacacional y aguinaldo van encendidos. El complemento
+ * guarda lo pedido y, si no se pide nada —el alta—, arranca encendido con aporte: es lo que regía
+ * antes de que el switch decidiera el 15 % de las horas sin BPS.
+ */
 export function switchesParaGuardar(
   aportaBps: boolean,
   pedidos: Partial<SwitchesDeAporte>,
@@ -27,7 +38,7 @@ export function switchesParaGuardar(
   return {
     licenciaIncluyeHorasExtrasSinBps: pedidos.licenciaIncluyeHorasExtrasSinBps ?? false,
     sinAportesGeneraVacacional: aportaBps || (pedidos.sinAportesGeneraVacacional ?? false),
-    sinAportesComplementoVacacional: aportaBps || (pedidos.sinAportesComplementoVacacional ?? false),
+    sinAportesComplementoVacacional: pedidos.sinAportesComplementoVacacional ?? aportaBps,
     sinAportesGeneraAguinaldo: aportaBps || (pedidos.sinAportesGeneraAguinaldo ?? false),
     aguinaldoIncluyeHorasExtrasSinBps: pedidos.aguinaldoIncluyeHorasExtrasSinBps ?? false,
   }
@@ -45,12 +56,22 @@ export function generaVacacional(r: Registro): boolean {
 }
 
 /**
- * ¿Lleva el complemento del 15 %? Con aporte siempre (punto 39). Sin aporte, solo si se paga el
+ * ¿Los renglones del tramo llevan el complemento del 15 %? Con aporte siempre (punto 39): es la
+ * parte formal y el switch no la toca. Sin aporte, solo si se paga el
  * vacacional **y** está encendido el complemento: el servidor no valida la dependencia, la resuelve
  * este AND.
  */
 export function llevaComplementoVacacional(r: Registro): boolean {
   return r.aportaBps || (r.sinAportesGeneraVacacional && r.sinAportesComplementoVacacional)
+}
+
+/**
+ * ¿El salario vacacional por las horas extras sin BPS lleva el 15 %? Es informal con o sin aporte,
+ * así que lo decide el switch: sin aporte coincide con `llevaComplementoVacacional`; con aporte es
+ * el switch solo, porque el vacacional rige siempre.
+ */
+export function llevaComplementoSinBps(r: Registro): boolean {
+  return generaVacacional(r) && r.sinAportesComplementoVacacional
 }
 
 /**
