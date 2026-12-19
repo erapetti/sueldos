@@ -15,34 +15,7 @@ import { EncabezadoPagina } from '@/components/layout/EncabezadoPagina'
 import { MemoriaDePeriodo } from '@/components/dominio/MemoriaDePeriodo'
 import { LISTADOS_DE_PERSONAL, type ListadoDePersonal } from '@/constants/listados'
 import { cn } from '@/lib/utils'
-
-/** Ítem del menú. `seccion` es el valor de `?seccion=` cuando la sección vive en la ficha. */
-export type ItemMenu = {
-  clave: string
-  etiqueta: string
-  href: string
-}
-
-/**
- * Los ítems del menú. Las tres pantallas con selector de mes se llevan el mes puesto: pasar de
- * inasistencias a horas extras no cambia de mes, y el botón «atrás» del navegador vuelve al
- * que se estaba mirando y no al que diga la cookie en ese momento.
- *
- * Sin `periodo` —la ficha, que no tiene selector— los enlaces van pelados y cada pantalla
- * resuelve el mes por su cuenta.
- */
-export function itemsDeMenu(empleadoId: string, periodo?: string): ItemMenu[] {
-  const base = `/empleados/${empleadoId}`
-  const mes = periodo ? `?periodo=${periodo}` : ''
-  return [
-    { clave: 'datos', etiqueta: 'Datos', href: `${base}?seccion=datos` },
-    { clave: 'horas-extras', etiqueta: 'Horas trabajadas', href: `${base}/horas-extras${mes}` },
-    { clave: 'faltas', etiqueta: 'Inasistencias', href: `${base}/faltas${mes}` },
-    { clave: 'liquidaciones', etiqueta: 'Liquidaciones', href: `${base}/liquidacion${mes}` },
-    { clave: 'cuenta', etiqueta: 'Cuenta corriente', href: `${base}?seccion=cuenta` },
-    { clave: 'movimientos', etiqueta: 'Movimientos', href: `${base}?seccion=movimientos` },
-  ]
-}
+import { itemsDeMenu } from '@/constants/menuEmpleada'
 
 /**
  * Secciones que se abren desde la tarjeta de Datos y no desde el menú, para no llenar la
@@ -91,7 +64,7 @@ export function EncabezadoEmpleada({
   /** Aviso de §8.7, cuando un administrador mira una empleada ajena. */
   aviso?: React.ReactNode
 }) {
-  const items = itemsDeMenu(empleadoId, periodo)
+  const items = itemsDeMenu(empleadoId, { periodo })
   const listado = LISTADOS_DE_PERSONAL[listadoDeOrigen]
   const activaNormalizada = (SECCIONES_DE_DATOS as readonly string[]).includes(activa)
     ? 'datos'

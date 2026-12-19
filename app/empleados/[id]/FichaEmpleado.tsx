@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { FormularioSeries } from './FormularioSeries'
 import { MovimientosEmpleado } from '@/components/dominio/MovimientosEmpleado'
 import { ItemSubmenu, SubmenuSeccion } from '@/components/dominio/SubmenuSeccion'
+import { SUBMENU_DATOS, submenuDeDatos } from '@/constants/menuEmpleada'
 import { FormularioDatos } from './FormularioDatos'
 import { CardDeAportes, type AporteBps } from './CardDeAportes'
 import { ItemDeSerie } from '@/components/dominio/ItemDeSerie'
@@ -125,13 +126,6 @@ export type FichaProps = {
   permisos: { usuarioId: string; nombre: string; email: string; permiso: string }[]
 }
 
-/** Las cuatro secciones que cuelgan de «Datos», en el orden en que se muestran. */
-const SUBMENU_DATOS = [
-  { clave: 'datos', etiqueta: 'Generales' },
-  { clave: 'salario', etiqueta: 'Salario' },
-  { clave: 'regimen', etiqueta: 'Régimen' },
-  { clave: 'compartido', etiqueta: 'Compartido con' },
-] as const
 
 export function FichaEmpleado(props: FichaProps) {
   const router = useRouter()
@@ -335,17 +329,11 @@ export function FichaEmpleado(props: FichaProps) {
         */}
         {esDeDatos ? (
           <SubmenuSeccion etiqueta="Datos">
-            {SUBMENU_DATOS.filter((sub) => sub.clave !== 'compartido' || props.esDueno).map(
-              (sub) => (
-                <ItemSubmenu
-                  key={sub.clave}
-                  activo={seccion === sub.clave}
-                  href={`/empleados/${props.empleadoId}?seccion=${sub.clave}`}
-                >
-                  {sub.etiqueta}
-                </ItemSubmenu>
-              ),
-            )}
+            {submenuDeDatos(props.empleadoId, props.esDueno).map((sub) => (
+              <ItemSubmenu key={sub.clave} activo={seccion === sub.clave} href={sub.href}>
+                {sub.etiqueta}
+              </ItemSubmenu>
+            ))}
           </SubmenuSeccion>
         ) : null}
 

@@ -12,6 +12,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/sonner'
 import { MenuLateral, MenuMobile } from '@/components/layout/Menu'
 import { AvatarUsuario } from '@/components/layout/AvatarUsuario'
+import { ProveedorEmpleadaEnMenu } from '@/components/layout/EmpleadaEnMenu'
 import { usuarioActual } from '@/lib/auth/currentUser'
 import './globals.css'
 
@@ -40,43 +41,45 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="es-UY" className={`h-full antialiased ${sans.variable} ${serif.variable}`}>
       <body className="flex min-h-full flex-col">
         <TooltipProvider delayDuration={300}>
-          <header className="header-app sticky top-0 z-40 flex h-[62px] items-center gap-2.5 border-b bg-card pl-2.5 no-print">
-            {usuario ? <MenuMobile esAdmin={usuario.esAdmin} email={usuario.email} /> : null}
+          <ProveedorEmpleadaEnMenu>
+            <header className="header-app sticky top-0 z-40 flex h-[62px] items-center gap-2.5 border-b bg-card pl-2.5 no-print">
+              {usuario ? <MenuMobile esAdmin={usuario.esAdmin} email={usuario.email} /> : null}
 
-            <div className="flex min-w-0 items-center gap-2.5 pl-1">
-              <span
-                aria-hidden
-                className="size-6 shrink-0 rounded-full rounded-bl-[4px] bg-primary"
-              />
-              <span className="truncate font-serif text-[21px] leading-none">
-                Liquidación de sueldos
-              </span>
+              <div className="flex min-w-0 items-center gap-2.5 pl-1">
+                <span
+                  aria-hidden
+                  className="size-6 shrink-0 rounded-full rounded-bl-[4px] bg-primary"
+                />
+                <span className="truncate font-serif text-[21px] leading-none">
+                  Liquidación de sueldos
+                </span>
+              </div>
+
+              {usuario ? (
+                <div className="ml-auto flex items-center gap-2.5">
+                  <span className="hidden truncate text-sm text-muted-foreground md:inline">
+                    {usuario.nombre ?? usuario.email}
+                  </span>
+                  <AvatarUsuario
+                    nombre={usuario.nombre}
+                    email={usuario.email}
+                    foto={usuario.avatar}
+                  />
+                </div>
+              ) : null}
+            </header>
+
+            <div className="flex flex-1">
+              {usuario ? <MenuLateral esAdmin={usuario.esAdmin} /> : null}
+              <main className="canvas-app min-w-0 flex-1">
+                <div className="mr-auto w-full max-w-[var(--ancho-contenido)] px-[var(--padding-contenido)] pt-[26px] pb-[60px] print-full">
+                  {children}
+                </div>
+              </main>
             </div>
 
-            {usuario ? (
-              <div className="ml-auto flex items-center gap-2.5">
-                <span className="hidden truncate text-sm text-muted-foreground md:inline">
-                  {usuario.nombre ?? usuario.email}
-                </span>
-                <AvatarUsuario
-                  nombre={usuario.nombre}
-                  email={usuario.email}
-                  foto={usuario.avatar}
-                />
-              </div>
-            ) : null}
-          </header>
-
-          <div className="flex flex-1">
-            {usuario ? <MenuLateral esAdmin={usuario.esAdmin} /> : null}
-            <main className="canvas-app min-w-0 flex-1">
-              <div className="mr-auto w-full max-w-[var(--ancho-contenido)] px-[var(--padding-contenido)] pt-[26px] pb-[60px] print-full">
-                {children}
-              </div>
-            </main>
-          </div>
-
-          <Toaster position="top-right" richColors />
+            <Toaster position="top-right" richColors />
+          </ProveedorEmpleadaEnMenu>
         </TooltipProvider>
       </body>
     </html>

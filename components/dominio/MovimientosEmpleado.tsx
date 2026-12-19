@@ -16,6 +16,7 @@
 import { useState } from 'react'
 import { DialogoOcultar } from './DialogoOcultar'
 import { ItemSubmenu, SubmenuSeccion } from './SubmenuSeccion'
+import { submenuDeMovimientos } from '@/constants/menuEmpleada'
 
 export type MovimientosEmpleadoProps = {
   empleadoId: string
@@ -44,37 +45,11 @@ export function MovimientosEmpleado(props: MovimientosEmpleadoProps) {
     habilitada: boolean
   }
 
-  /*
-    Los cuatro que se cargan de a uno. Horas extras, inasistencias y liquidación tienen cada
-    una su sección en el menú de la empleada, así que no se repiten acá.
-  */
-  const movimientos: Movimiento[] = [
-    // Mirar un listado no pide permiso de edición: el alta la esconde la propia pantalla.
-    {
-      clave: 'prestamo',
-      etiqueta: 'Préstamos',
-      href: `/empleados/${empleadoId}/prestamos`,
-      habilitada: true,
-    },
-    {
-      clave: 'pago-adicional',
-      etiqueta: 'Pagos adicionales',
-      href: `/empleados/${empleadoId}/pagos-adicionales`,
-      habilitada: true,
-    },
-    {
-      clave: 'licencia',
-      etiqueta: 'Licencias',
-      href: `/empleados/${empleadoId}/licencias`,
-      habilitada: true,
-    },
-    {
-      clave: 'pago-bancario',
-      etiqueta: 'Pagos bancarios',
-      href: `/empleados/${empleadoId}/pagos-bancarios`,
-      habilitada: true,
-    },
-  ]
+  // Los cuatro que se cargan de a uno, con la misma lista que el menú lateral.
+  const movimientos: Movimiento[] = submenuDeMovimientos(empleadoId).map((sub) => ({
+    ...sub,
+    habilitada: true,
+  }))
 
   /*
     §8.3 / §8.7 — ocultar del listado, o volver a mostrarlo. No es un movimiento, pero desde
