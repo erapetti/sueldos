@@ -113,6 +113,16 @@ export function formatearImporteEntero(valor: Numerico | null | undefined): stri
   return n.isNegative() ? `−$ ${texto}` : `$ ${texto}`
 }
 
+/**
+ * `$ 810,50` o `$ 374` — un valor unitario: en pesos enteros si no tiene centavos, y con los dos
+ * decimales si los tiene. Es el valor por el que se multiplica la cantidad, así que redondearlo
+ * deja una cuenta que no se puede verificar a mano: «6 × $ 811» al lado de $ 4.863.
+ */
+export function formatearImporteUnitario(valor: Numerico | null | undefined): string {
+  if (valor === null || valor === undefined) return ''
+  return redondear2(valor).isInteger() ? formatearImporteEntero(valor) : formatearImporte(valor)
+}
+
 /** Igual que `formatearImporte` pero sin el `$`, para columnas de tabla ya rotuladas. */
 export function formatearNumero(valor: Numerico | null | undefined): string {
   if (valor === null || valor === undefined) return ''

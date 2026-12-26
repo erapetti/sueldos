@@ -231,6 +231,12 @@ export const CODIGOS = {
   SALARIO_VACACIONAL: 'SALARIO_VACACIONAL',
   SALARIO_VACACIONAL_SIN_BPS: 'SV_SIN_BPS',
   SALARIO_VACACIONAL_COMPLEMENTARIO: 'SV_COMPLEMENTARIO',
+  /** §7.11 — `jornal(A) × días`: el bruto del que se restan los descuentos para llegar al líquido. */
+  SALARIO_VACACIONAL_JORNAL: 'SV_JORNAL',
+  /** §7.11 — la parte del jornal por sueldo, `salario / 30 × días`: informativa, no suma. */
+  SALARIO_VACACIONAL_JORNAL_SUELDO: 'SV_JORNAL_SUELDO',
+  /** §7.11 — la parte del jornal por el promedio de horas extras: informativa, no suma. */
+  SALARIO_VACACIONAL_HORAS_EXTRAS: 'SV_HORAS_EXTRAS',
   HORAS_EXTRAS_LICENCIA: 'HE_LICENCIA',
   HORAS_EXTRAS_SIN_BPS_LICENCIA: 'HE_SIN_BPS_LICENCIA',
   /** §7.7 — la remuneración de un mes del semestre: informativa, no suma. */

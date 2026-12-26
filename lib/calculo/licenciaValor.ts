@@ -16,6 +16,7 @@
 import Decimal from 'decimal.js'
 import { aISO, aPeriodoISO, diasCorridos, sumarDias } from '@/lib/format/dates'
 import { redondear2, redondearPesos } from '@/lib/format/money'
+import { descuentosBps, type DescuentoBps } from './bps'
 import { horasDelDia, hizoLaJornada } from './boletos'
 import type { DiaDeBoletos } from './jornada'
 import { motivoSinJornada } from './jornada'
@@ -321,8 +322,6 @@ export function jornalDeHorasExtrasDelGrupo(
 
 // ── Salario vacacional ───────────────────────────────────────────────────────
 
-export type DescuentoDeVacacional = { concepto: string; porcentaje: Decimal; importe: Decimal }
-
 /** Un renglón del salario vacacional: un grupo de días con su jornal y su líquido. */
 export type RenglonDeVacacional = {
   /** La tabla (y el libro) del líquido: la formal si el tramo aporta, la informal si no (§7.11). */
@@ -333,6 +332,8 @@ export type RenglonDeVacacional = {
   hasta: Date
   dias: Decimal
   valorHora: Decimal
+  /** El sueldo mensual del grupo: el jornal por sueldo es `salario / 30`. */
+  salario: Decimal
   /** `salario_mensual / 30`. */
   jornalSalario: Decimal
   /** `jornal_horas_extras(A)` con BPS. */
@@ -340,8 +341,8 @@ export type RenglonDeVacacional = {
   horasMensuales: Decimal
   /** `jornal(A) × días`, redondeado: la materia sobre la que se calculan los descuentos. */
   bruto: Decimal
-  /** Una línea por concepto BPS, redondeada (§6.3). No se liquidan: explican el líquido. */
-  descuentos: DescuentoDeVacacional[]
+  /** Un descuento por concepto BPS sobre el bruto, redondeado (§6.3). Explican el líquido. */
+  descuentos: DescuentoBps[]
   /** `bruto − Σ descuentos` = `jornal_liquido(A) × días`. Es lo que se paga, en el libro formal. */
   liquido: Decimal
 }
@@ -456,12 +457,7 @@ export function calcularSalarioVacacional(entrada: {
     const jornalSalario = g.salario.dividedBy(30)
     const jornal = jornalSalario.plus(he.conBps)
     const bruto = redondearPesos(jornal.times(g.dias))
-    const descuentos = (g.aportaBps ? g.conceptosBps : []).map((c) => ({
-      concepto: c.concepto,
-      porcentaje: c.porcentaje,
-      importe: redondearPesos(bruto.times(c.porcentaje).dividedBy(100)),
-    }))
-    const totalDescuentos = descuentos.reduce((acc, d) => acc.plus(d.importe), new Decimal(0))
+    const { descuentos, total: totalDescuentos } = descuentosBps(bruto, g.aportaBps ? g.conceptosBps : [])
     const liquido = bruto.minus(totalDescuentos)
     renglones.push({
       tabla,
@@ -471,6 +467,7 @@ export function calcularSalarioVacacional(entrada: {
       hasta: g.hasta,
       dias: g.dias,
       valorHora: g.valorHora,
+      salario: g.salario,
       jornalSalario,
       jornalHorasExtras: he.conBps,
       horasMensuales: he.horasMensualesConBps,

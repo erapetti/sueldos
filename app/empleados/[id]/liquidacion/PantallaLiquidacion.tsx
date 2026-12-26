@@ -14,6 +14,7 @@ import { useModoLista } from '@/hooks/useModoLista'
 import { anularLiquidacionConfirmada, confirmarLiquidacionMensual } from '@/actions/liquidaciones'
 import {
   formatearImporteEntero,
+  formatearImporteUnitario,
   formatearCantidad,
   formatearHoras,
   formatearPorcentaje,
@@ -73,7 +74,8 @@ const formatearBoletos = (valor: string) => `${formatearCantidad(valor)} b`
 /**
  * §8.5 — la columna «cantidad» no cuenta lo mismo en todas las líneas, así que cada una se
  * muestra con su unidad: **horas** en las faltas y en las tres de horas extras, el
- * **porcentaje** del concepto en los descuentos de BPS (§6.3) y **boletos** en la de boletos.
+ * **porcentaje** del concepto en los descuentos de BPS (§6.3) y en el salario vacacional
+ * complementario (§7.11), y **boletos** en la de boletos.
  * Sin la unidad, «15» se leía como quince de algo al lado de la materia gravada, y «4» de
  * faltas como cuatro faltas en vez de cuatro horas.
  *
@@ -87,12 +89,35 @@ const CON_SU_UNIDAD: Record<string, (valor: string) => string> = {
   [CODIGOS.HORAS_EN_FERIADOS]: formatearHoras,
   [CODIGOS.HORAS_EXTRAS_SIN_BPS]: formatearHoras,
   [CODIGOS.DESCUENTO_BPS]: formatearPorcentaje,
+  [CODIGOS.SALARIO_VACACIONAL_COMPLEMENTARIO]: formatearPorcentaje,
   [CODIGOS.BOLETOS]: formatearBoletos,
 }
 
 function cantidadDeLaLinea(linea: LineaVista) {
   if (!linea.cantidad) return ''
   return (CON_SU_UNIDAD[linea.codigo] ?? formatearCantidad)(linea.cantidad)
+}
+
+/**
+ * Los renglones informativos que desglosan al siguiente: los meses del semestre del aguinaldo
+ * (§7.7) y, en el salario vacacional con horas extras, las dos partes del jornal (§7.11).
+ */
+const DESGLOSE = new Set<string>([
+  CODIGOS.AGUINALDO_MES,
+  CODIGOS.SALARIO_VACACIONAL_JORNAL_SUELDO,
+  CODIGOS.SALARIO_VACACIONAL_HORAS_EXTRAS,
+])
+
+/**
+ * Los subtotales que no son destacados: la materia gravada, el total del semestre y el líquido
+ * del salario vacacional cuando sale de restarle los descuentos al jornal (signo 0, §7.11).
+ */
+function esCorte(linea: LineaVista) {
+  return (
+    linea.codigo === CODIGOS.MATERIA_GRAVADA ||
+    linea.codigo === CODIGOS.AGUINALDO_SEMESTRE ||
+    (linea.codigo === CODIGOS.SALARIO_VACACIONAL && linea.signo === 0)
+  )
 }
 
 type Libro = 'FORMAL' | 'INFORMAL'
@@ -691,13 +716,12 @@ export function PantallaLiquidacion(props: {
                       className={cn(
                         'border-b last:border-0',
                         linea.destacada && 'bg-muted/90 font-semibold',
-                        // El total del semestre lleva el mismo estilo que la materia gravada: es el
-                        // corte visual entre lo que se suma y el aguinaldo que sale de sumarlo.
-                        (linea.codigo === 'MATERIA_GRAVADA' ||
-                          linea.codigo === CODIGOS.AGUINALDO_SEMESTRE) &&
-                          'bg-muted/60 font-medium',
-                        // §7.7 — lo que se suma para llegar al aguinaldo se lee más bajo que él.
-                        linea.codigo === CODIGOS.AGUINALDO_MES && 'text-muted-foreground',
+                        // El total del semestre y el líquido del salario vacacional llevan el mismo
+                        // estilo que la materia gravada: son el corte visual entre lo que se suma y
+                        // lo que sale de sumarlo.
+                        esCorte(linea) && 'bg-muted/60 font-medium',
+                        // §7.7 y §7.11 — el desglose de un renglón se lee más bajo que él.
+                        DESGLOSE.has(linea.codigo) && 'text-muted-foreground',
                       )}
                     >
                       <td className="py-3 pr-2 pl-[22px]">{linea.descripcion}</td>
@@ -705,7 +729,7 @@ export function PantallaLiquidacion(props: {
                         {cantidadDeLaLinea(linea)}
                       </td>
                       <td className="hidden px-2 py-3 text-right tabular text-muted-foreground sm:table-cell">
-                        {linea.valorUnitario ? formatearImporteEntero(linea.valorUnitario) : ''}
+                        {linea.valorUnitario ? formatearImporteUnitario(linea.valorUnitario) : ''}
                       </td>
                       <td
                         className={cn(

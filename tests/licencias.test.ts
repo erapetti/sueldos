@@ -18,6 +18,7 @@ import {
   type AsientoLicencia,
 } from '@/lib/calculo/licencias'
 import { redondearTramos, repartirConsumos, repartirDiasEnTramos } from '@/lib/calculo/licenciaTramos'
+import { lineasDeDescuentosBps } from '@/lib/calculo/bps'
 import { lineasDeSalarioVacacional } from '@/lib/calculo/licenciaLineas'
 import {
   llevaComplementoSinBps,
@@ -658,6 +659,105 @@ describe('25. salario vacacional (§7.11)', () => {
     expect(lineas.every((l) => l.tabla === 'INFORMAL')).toBe(true)
     expect(lineas.filter((l) => l.codigo === 'TOTAL')).toHaveLength(1)
     expect(lineas.at(-1)!.importe.toString()).toBe('14375')
+  })
+
+  describe('los renglones explican de dónde sale el jornal líquido', () => {
+    // El caso que lo motivó: $ 30.808 por mes, 6 días, 21,1 % de aportes con el FONASA por hijos.
+    const conceptos = [
+      conceptoBps('Aporte Jubilatorio', 15),
+      conceptoBps('FONASA', 4.5),
+      conceptoBps('FRL', 0.1),
+      conceptoBps('FONASA adicional por hijos', 1.5, '1'),
+    ]
+    const sumaConSigno = (lineas: ReturnType<typeof lineasDeSalarioVacacional>) =>
+      lineas.filter((l) => l.codigo !== 'TOTAL').reduce((acc, l) => acc.plus(l.importe.times(l.signo)), D(0))
+
+    it('sin horas extras: jornal, los descuentos como en el mensual, el líquido y el 15 % en columnas', () => {
+      const grupos = agruparDias(unTramo('2026-12-21', '2026-12-26'), valores(374, null, 30808, conceptos))
+      const r = calcularSalarioVacacional({ grupos, promedios: sinPromedios })
+      const lineas = lineasDeSalarioVacacional(r)
+      expect(
+        lineas.map((l) => [
+          l.codigo,
+          l.descripcion,
+          l.cantidad?.toString() ?? null,
+          l.valorUnitario?.toDecimalPlaces(2).toString() ?? null,
+          l.importe.toString(),
+          l.signo,
+        ]),
+      ).toEqual([
+        ['SV_JORNAL', 'Jornal de licencia (6 días): sueldo $ 30.808 / 30', '6', '1026.93', '6162', 1],
+        ['DESC_BPS', 'Aporte Jubilatorio', '15', '6162', '924', -1],
+        ['DESC_BPS', 'FONASA', '4.5', '6162', '277', -1],
+        ['DESC_BPS', 'FRL', '0.1', '6162', '6', -1],
+        ['DESC_BPS', 'FONASA adicional por hijos (seguro 1)', '1.5', '6162', '92', -1],
+        ['SALARIO_VACACIONAL', 'Salario vacacional (6 días)', '6', '810.5', '4863', 0],
+        ['SV_COMPLEMENTARIO', 'Salario vacacional complementario (convenio 19/04/2016)', '15', '4863', '729', 1],
+        ['TOTAL', 'Total a pagar', null, null, '5592', 0],
+      ])
+      // La columna cierra: jornal − descuentos + complementario = total.
+      expect(sumaConSigno(lineas).toString()).toBe('5592')
+    })
+
+    it('los descuentos son los mismos renglones que los del mensual', () => {
+      const grupos = agruparDias(unTramo('2026-12-21', '2026-12-26'), valores(374, null, 30808, conceptos))
+      const r = calcularSalarioVacacional({ grupos, promedios: sinPromedios })
+      const delVacacional = lineasDeSalarioVacacional(r).filter((l) => l.codigo === 'DESC_BPS')
+      expect(delVacacional).toEqual(lineasDeDescuentosBps(D(6162), conceptos, 'FORMAL').lineas)
+    })
+
+    it('con horas extras, el jornal se desglosa en sueldo y horas, que suman el bruto y no la columna', () => {
+      const grupos = agruparDias(unTramo('2026-12-21', '2026-12-26'), valores(374, null, 30808, conceptos))
+      const r = calcularSalarioVacacional({
+        grupos,
+        promedios: new Map([
+          [2025, { anio: 2025, diasTrabajados: 300, conBps: [{ recargoPct: 100, horasDiarias: D(0.5) }], sinBps: [], sinBpsIncluido: false }],
+        ]),
+      })
+      const lineas = lineasDeSalarioVacacional(r)
+      const de = (codigo: string) => lineas.find((l) => l.codigo === codigo)!
+      // (30808 / 30 + 0,5 × 374 × 2) × 6 = 8405,6 → 8406; la parte del sueldo, 6162.
+      expect(de('SV_JORNAL_SUELDO')).toMatchObject({ descripcion: 'Jornal: sueldo $ 30.808 / 30', signo: 0 })
+      expect(de('SV_JORNAL_SUELDO').importe.toString()).toBe('6162')
+      expect(de('SV_HORAS_EXTRAS')).toMatchObject({ descripcion: 'Horas extras de licencia (promedio 2025: 15,00 h por mes)', signo: 0 })
+      expect(de('SV_HORAS_EXTRAS').importe.toString()).toBe('2244')
+      expect(de('SV_JORNAL')).toMatchObject({ descripcion: 'Jornal de licencia (6 días)', signo: 1 })
+      expect(de('SV_JORNAL').importe.toString()).toBe('8406')
+      expect(sumaConSigno(lineas).toString()).toBe(lineas.at(-1)!.importe.toString())
+    })
+
+    it('una licencia que cruza un aumento da un bloque por tramo, con su rango, y cierra con el subtotal y el 15 %', () => {
+      // Lunes 29/06 a sábado 04/07: 2 días con el sueldo de junio y 4 con el aumento de julio.
+      const sueldoDelMes = (x: Date) => ({ ...valores(374, null, x.getUTCMonth() < 6 ? 30808 : 33500, conceptos)() })
+      const grupos = agruparDias(unTramo('2026-06-29', '2026-07-04'), sueldoDelMes)
+      const r = calcularSalarioVacacional({ grupos, promedios: sinPromedios })
+      const lineas = lineasDeSalarioVacacional(r)
+      expect(lineas.map((l) => [l.codigo, l.descripcion, l.importe.toString()])).toEqual([
+        ['SV_JORNAL', 'Jornal de licencia del 29/06 al 30/06 (2 días): sueldo $ 30.808 / 30', '2054'],
+        ['DESC_BPS', 'Aporte Jubilatorio', '308'],
+        ['DESC_BPS', 'FONASA', '92'],
+        ['DESC_BPS', 'FRL', '2'],
+        ['DESC_BPS', 'FONASA adicional por hijos (seguro 1)', '31'],
+        ['SALARIO_VACACIONAL', 'Salario vacacional del 29/06 al 30/06 (2 días)', '1621'],
+        ['SV_JORNAL', 'Jornal de licencia del 01/07 al 04/07 (4 días): sueldo $ 33.500 / 30', '4467'],
+        ['DESC_BPS', 'Aporte Jubilatorio', '670'],
+        ['DESC_BPS', 'FONASA', '201'],
+        ['DESC_BPS', 'FRL', '4'],
+        ['DESC_BPS', 'FONASA adicional por hijos (seguro 1)', '67'],
+        ['SALARIO_VACACIONAL', 'Salario vacacional del 01/07 al 04/07 (4 días)', '3525'],
+        ['SUBTOTAL', 'Salario vacacional (6 días)', '5146'],
+        ['SV_COMPLEMENTARIO', 'Salario vacacional complementario (convenio 19/04/2016)', '772'],
+        ['TOTAL', 'Total a pagar', '5918'],
+      ])
+      expect(sumaConSigno(lineas).toString()).toBe('5918')
+    })
+
+    it('con un solo tramo no hay rango ni subtotal: el salario vacacional ya es la base del 15 %', () => {
+      const grupos = agruparDias(unTramo('2026-12-21', '2026-12-26'), valores(374, null, 30808, conceptos))
+      const lineas = lineasDeSalarioVacacional(calcularSalarioVacacional({ grupos, promedios: sinPromedios }))
+      expect(lineas.some((l) => l.codigo === 'SUBTOTAL')).toBe(false)
+      expect(lineas.some((l) => l.descripcion.includes(' del '))).toBe(false)
+    })
   })
 
   it('con aportes las líneas van a la tabla formal y las horas sin BPS a la informal', () => {

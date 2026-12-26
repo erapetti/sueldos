@@ -1996,3 +1996,44 @@ se pagaba siempre, sin switch que lo apagara. Ahora:
 
 - **§7.11 y punto 39:** con aporte, el complementario de las horas sin BPS depende del switch del
   complemento.
+
+### 1.26 El salario vacacional explica su jornal líquido en renglones (26/12/2026)
+
+La liquidación de salario vacacional tenía un renglón por grupo de días, «Salario vacacional
+2026 (6 días) · 6 · $ 810 · $ 4.863», y no se veía de dónde salía el jornal: el diálogo de la
+licencia lo mostraba, pero la liquidación guardada y la hoja impresa no. Además el valor unitario
+redondeado ($ 811 en vez de $ 810,50) dejaba una multiplicación que no cerraba. Ahora cada grupo
+(`lineasDeRenglonVacacional` en `licenciaLineas.ts`) se dice con la forma del sueldo del mes:
+
+| Renglón | Código | Signo |
+|---|---|---|
+| Jornal{tramo}: sueldo $ X / 30 — solo con horas extras | `SV_JORNAL_SUELDO` | 0, informativo |
+| Horas extras de licencia{tramo} (promedio {año}: N h por mes) — solo con horas extras | `SV_HORAS_EXTRAS` | 0, informativo |
+| Jornal de licencia{tramo} ({días}) — sin horas extras dice «: sueldo $ X / 30» | `SV_JORNAL` | +1 |
+| Un descuento por concepto BPS, el mismo renglón que el mensual | `DESC_BPS` | −1 |
+| Salario vacacional{tramo} ({días}): el líquido | `SALARIO_VACACIONAL` | 0, como la materia gravada |
+| Con más de un tramo en la tabla, al final: Salario vacacional ({días}) | `SUBTOTAL` | 0, destacado |
+| Salario vacacional complementario: 15 % en la cantidad, la base en el valor unitario | `SV_COMPLEMENTARIO` | +1 |
+
+- **Tramos sin año en el rótulo:** cada día se valoriza con el sueldo de su mes, así que una
+  licencia que cruza un aumento (o un cambio de año de origen o del aporte) da un bloque por
+  tramo. {tramo} es « del 29/06 al 30/06» solo cuando la licencia tiene más de un tramo; con uno
+  no dice nada. El año de origen queda solo dentro del promedio de horas extras, que es de ese año.
+
+- **La columna cierra:** jornal − descuentos = líquido, y líquido + complementario = total. Los
+  descuentos no se retienen: el salario vacacional sigue sin ser materia gravada; son la cuenta
+  que lleva al jornal líquido.
+- **Sin descuentos** (tramo sin aportes, que cobra el nominal) no hay jornal ni subtotal: el
+  renglón del salario vacacional es el bruto, con signo +1, como antes.
+- **Los dos informativos suman el bruto exacto:** la parte de horas extras es `bruto − parte del
+  sueldo`, no su propio redondeo. El cálculo (`calcularSalarioVacacional`) no cambió.
+- **Un solo formato de descuento:** `bps.ts` separa la cuenta (`descuentosBps`) del renglón
+  (`lineaDeDescuentoBps`); el mensual, el aguinaldo y el vacacional usan los dos.
+- **Valor unitario con centavos cuando los tiene** (`formatearImporteUnitario`), en todas las
+  liquidaciones: entero si es redondo, con dos decimales si no.
+- Los renglones informativos son de signo 0, como los meses del aguinaldo: no hizo falta columna
+  nueva. Las liquidaciones ya guardadas conservan sus renglones viejos.
+
+**Texto del SPECS que queda desactualizado:** §7.11, que el renglón del salario vacacional es
+el líquido sin líneas de descuento, y que el complementario dice el porcentaje y la base en el
+rótulo.
